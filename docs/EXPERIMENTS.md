@@ -43,6 +43,25 @@ type against the resolved environment and fails loudly on a mismatch.
 
 Hyperparameters live in YAML, never hardcoded in the algorithm modules.
 
+## Multi-worker runs
+
+Parallel workers use consecutive UDP ports and distinct seeds. Generate and
+validate the plan before starting Unity instances:
+
+```bash
+python -m chopstick_rl.training.workers \
+  --workers 4 --base-port 55001 --base-seed 42 --output-root ../experiments/results
+```
+
+The plan assigns ports `55001`-`55004`, seeds `42`-`45` and one output directory
+per worker. Duplicate host/port pairs, duplicate seeds and duplicate output
+directories are rejected. Start one Unity instance per port; the Python side can
+then use `WorkerPool` from `chopstick_rl.training.workers` or construct
+`ChopstickEnv` with an explicit `BridgeConfig` for each worker.
+
+Every run remains keyed by worker and seed. Aggregate across all assigned
+workers; never select the best worker or seed after the fact.
+
 ## Configuration layering
 
 `configs/base.yaml` holds shared environment, physics, logging and seeding

@@ -33,7 +33,7 @@
 | `python/chopstick_rl/environment/` | `ChopstickEnv` (Gymnasium API) and bridge client |
 | `python/chopstick_rl/algorithms/` | Seven independent PyTorch learners |
 | `python/chopstick_rl/networks/` | Shared MLP / distribution helpers |
-| `python/chopstick_rl/training/` | `train.py` CLI, checkpointing, seeding |
+| `python/chopstick_rl/training/` | `train.py` CLI, worker planning, checkpointing, seeding |
 | `python/chopstick_rl/evaluation/` | Metrics, seeds, PID baseline, comparison tables |
 | `python/chopstick_rl/visualization/` | TensorBoard writers and Matplotlib figures |
 | `experiments/` | Configurations and immutable run outputs |

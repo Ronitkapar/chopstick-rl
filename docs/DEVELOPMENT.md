@@ -58,6 +58,47 @@ powershell -ExecutionPolicy Bypass -File scripts\setup_xpu_env.ps1
 Never run `uv sync` inside the XPU environment: it would restore the CPU-only
 PyTorch build.
 
+## Parallel workers
+
+A worker is one Python client talking to one Unity instance (or one mock
+bridge). Every worker must have a unique `(host, port)`, seed and output
+directory. Use the planning CLI before launching anything:
+
+```bash
+python -m chopstick_rl.training.workers \
+  --workers 4 --base-port 55001 --base-seed 42 --json
+```
+
+The command validates the assignment and prints one row per worker. Ports are
+consecutive (`55001`-`55004`), seeds are `base_seed + worker_id`, and output
+directories are `worker_<id>_seed_<seed>` under `--output-root`. Duplicate
+ports, seeds or output directories are rejected with a non-zero exit status.
+
+To create the matching environments in Python:
+
+```python
+from chopstick_rl.training.workers import WorkerPool, assign_workers
+
+specs = assign_workers(2, base_port=55001, base_seed=100)
+with WorkerPool(specs) as pool:
+    for env, spec in zip(pool.envs, specs):
+        observation, info = env.reset(seed=spec.seed)
+        # Run one worker's training/evaluation loop here.
+```
+
+`WorkerPool` creates the client side only; start one Unity editor or player per
+port in Play mode first. Use `use_mock=True` for a CI-safe smoke run. The pool
+closes every environment when the context exits, including when one worker
+fails to start.
+
+Open each worker's UDP port in the host firewall. If a worker stops responding,
+its environment raises `BridgeTimeoutError`; close the pool, restart that Unity
+instance on the same port and seed, and do not reassign ports or seeds in the
+middle of a run.
+
+Keep worker results keyed by `(worker_id, seed)`. Do not aggregate by picking
+the best worker.
+
 ## Repository map
 
 | Path | Contents | Usual change |
@@ -65,7 +106,7 @@ PyTorch build.
 | `python/chopstick_rl/environment/` | `ChopstickEnv`, UDP client, mock Unity server | Observation/action contract, bridge protocol |
 | `python/chopstick_rl/algorithms/` | DQN, REINFORCE, GRPO, TRPO, PPO, PETS, AlphaZero | Algorithm loss, update rule, buffer |
 | `python/chopstick_rl/networks/` | Shared MLP and policy modules | Network shape or distribution |
-| `python/chopstick_rl/training/` | `train.py` CLI, config merge, checkpoints | CLI flags, logging, run artifacts |
+| `python/chopstick_rl/training/` | `train.py` CLI, worker planning, checkpoints | CLI flags, worker assignment, logging, run artifacts |
 | `python/chopstick_rl/evaluation/` | Metrics, seed comparison, PID baseline | Comparison method |
 | `python/chopstick_rl/visualization/` | TensorBoard and Matplotlib output | Plots and reports |
 | `python/chopstick_rl/utilities/` | Reference dynamics and catch validator | Equation checks |
