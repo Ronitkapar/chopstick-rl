@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640" height="480" role="img" aria-label="A hand holding a pair of chopsticks pinching a maki roll">
+  <title>chopstick-rl</title>
+  <desc>Line-art mark: a hand grips two chopsticks that pinch a single maki roll.</desc>
+  <rect width="640" height="480" fill="#0A0A0B"/>
+
+  <defs>
+    <clipPath id="finger-clip">
+      <rect x="0" y="0" width="468" height="480"/>
+    </clipPath>
+
+    <path id="hand-fill" d="M 470 145
+             C 448 122 420 106 392 98 C 374 93 360 98 356 108
+             C 352 118 358 128 370 132 C 390 142 418 155 448 160
+             C 470 164 496 168 522 173 C 544 188 556 210 560 238
+             C 564 266 562 294 564 322 C 566 352 572 400 578 480
+             L 508 480
+             C 502 450 496 420 490 392 C 484 358 476 324 472 292
+             C 470 264 468 232 468 204 C 468 184 469 164 470 145 Z"/>
+
+    <path id="hand-outer" d="M 470 145
+             C 448 122 420 106 392 98 C 374 93 360 98 356 108
+             C 352 118 358 128 370 132 C 390 142 418 155 448 160
+             C 470 164 496 168 522 173 C 544 188 556 210 560 238
+             C 564 266 562 294 564 322 C 566 352 572 400 578 480"/>
+
+    <path id="hand-inner" d="M 470 145
+             C 469 164 468 184 468 204 C 468 232 470 264 474 292
+             C 476 324 484 358 490 392 C 496 420 502 450 508 480"/>
+
+    <g id="fingers">
+      <path d="M 524 170 C 480 174 430 184 392 192
+               C 372 197 358 204 356 214 C 355 225 363 231 376 232
+               C 414 235 472 222 526 204"/>
+      <path d="M 526 226 C 484 232 440 241 404 250
+               C 384 255 372 262 370 272 C 369 283 377 289 390 290
+               C 426 293 480 280 528 262"/>
+      <path d="M 528 272 C 490 278 452 287 420 296
+               C 402 301 392 308 392 318 C 391 329 399 335 413 336
+               C 448 339 496 326 532 310"/>
+      <path d="M 530 316 C 496 322 464 330 438 338
+               C 422 343 414 350 414 360 C 413 371 421 377 435 378
+               C 466 380 508 366 534 352"/>
+    </g>
+  </defs>
+
+  <!-- ===== maki roll ===== -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 180 140 L 180 340"/>
+    <path d="M 264 140 L 264 340"/>
+    <path d="M 180 340 C 184 358 198 368 222 368 C 246 368 260 358 264 340"/>
+    <ellipse cx="222" cy="140" rx="42" ry="15"/>
+    <ellipse cx="222" cy="141" rx="31" ry="10.5"/>
+    <path d="M 230 139 A 5 4 0 1 0 221 142 A 8 6 0 1 0 233 136 A 13 8 0 1 0 213 146"/>
+    <path d="M 192 143 C 197 139 202 139 206 142"/>
+    <path d="M 240 146 C 245 149 249 148 252 145"/>
+    <path d="M 190 351 C 196 362 205 364 212 357"/>
+    <path d="M 217 356 C 223 366 233 366 239 358"/>
+    <path d="M 244 353 C 250 362 259 360 264 351"/>
+    <path d="M 182 158 C 192 166 210 170 228 170 C 246 170 260 165 268 158"/>
+  </g>
+
+  <!-- ===== hand ===== -->
+  <use href="#hand-fill" fill="#0A0A0B"/>
+  <use href="#hand-inner" fill="none" stroke="#FFFFFF" stroke-width="2.4"/>
+  <use href="#fingers" fill="#0A0A0B" stroke="none"/>
+  <use href="#fingers" clip-path="url(#finger-clip)" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <use href="#hand-outer" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M 367 116 C 373 120 376 126 375 132" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- ===== chopsticks ===== -->
+  <g stroke="#0A0A0B" stroke-width="5" stroke-linejoin="round">
+    <path d="M 263.43 194.61 L 604.78 52.04 L 607.22 57.96 L 264.57 197.39 L 259.38 197.91 Z"/>
+    <path d="M 265.45 210.60 L 614.83 72.02 L 617.17 77.98 L 266.55 213.40 L 261.34 213.82 Z"/>
+  </g>
+  <g fill="#FFFFFF">
+    <path d="M 263.43 194.61 L 604.78 52.04 L 607.22 57.96 L 264.57 197.39 L 259.38 197.91 Z"/>
+    <path d="M 265.45 210.60 L 614.83 72.02 L 617.17 77.98 L 266.55 213.40 L 261.34 213.82 Z"/>
+  </g>
+</svg>

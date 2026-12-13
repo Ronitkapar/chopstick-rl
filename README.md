@@ -1,5 +1,9 @@
 # CHOPSTICK
 
+<p align="center">
+  <img src="docs/assets/logo.png" alt="A hand holding chopsticks that pinch a maki roll" width="440">
+</p>
+
 **Teaching rockets how to come home.**
 
 [![CI](https://github.com/darshi1337/chopstick-rl/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/darshi1337/chopstick-rl/actions/workflows/ci.yml)
