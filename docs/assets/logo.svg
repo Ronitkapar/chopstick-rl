@@ -1,9 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="A pair of chopsticks">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Two crossed chopsticks">
   <title>chopstick-rl</title>
-  <desc>Two tapered chopsticks, tips to the lower left.</desc>
+  <desc>Two tapered chopsticks crossing, tips to the lower left.</desc>
   <rect width="512" height="512" fill="#0A0A0B"/>
+
+  <!-- back stick -->
   <g fill="#FFFFFF">
-    <path d="M 73.5 322.7 L 95.4 310.1 L 427.3 167.5 L 432.7 180.5 L 97.8 316.1 Z"/>
-    <path d="M 85.5 353.7 L 107.4 341.1 L 439.3 198.5 L 444.7 211.5 L 109.8 347.1 Z"/>
+    <path d="M 145.5 458.5 L 332.7 69.8 L 307.3 58.2 L 134.5 453.5 Z"/>
+    <circle cx="140" cy="456" r="6"/>
+    <circle cx="320" cy="64" r="14"/>
+  </g>
+
+  <!-- front stick: black halo first so it reads as passing over the back one -->
+  <g fill="#0A0A0B" stroke="#0A0A0B" stroke-width="8" stroke-linejoin="round">
+    <path d="M 89.8 406.7 L 434.8 136.9 L 417.2 115.1 L 82.2 397.3 Z"/>
+    <circle cx="86" cy="402" r="10" stroke="none"/>
+    <circle cx="426" cy="126" r="18" stroke="none"/>
+  </g>
+
+  <!-- front stick -->
+  <g fill="#FFFFFF">
+    <path d="M 89.8 406.7 L 434.8 136.9 L 417.2 115.1 L 82.2 397.3 Z"/>
+    <circle cx="86" cy="402" r="6"/>
+    <circle cx="426" cy="126" r="14"/>
   </g>
 </svg>
