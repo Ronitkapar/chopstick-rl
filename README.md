@@ -1,7 +1,7 @@
 # CHOPSTICK
 
 <p align="center">
-  <img src="docs/assets/logo.png" alt="A hand holding chopsticks that pinch a maki roll" width="440">
+  <img src="docs/assets/logo.png" alt="A pair of chopsticks" width="260">
 </p>
 
 **Teaching rockets how to come home.**
