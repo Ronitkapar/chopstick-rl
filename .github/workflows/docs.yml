@@ -1,19 +1,26 @@
 name: Docs
 
-# Offline link check: verifies that relative links between the repository's
-# markdown files resolve. External links are skipped on purpose, so a vendor
-# outage cannot turn the docs check red.
+# Offline link check plus executable verification of public docs snippets,
+# module doctests, and python/examples/ scripts against the in-process mock.
+# External links are skipped on purpose, so a vendor outage cannot turn the
+# docs check red.
 
 on:
   push:
     branches: [main]
     paths:
       - "**.md"
+      - "python/chopstick/**"
+      - "python/examples/**"
+      - "python/tests/unit/test_docs_examples.py"
       - ".github/workflows/docs.yml"
   pull_request:
     branches: [main]
     paths:
       - "**.md"
+      - "python/chopstick/**"
+      - "python/examples/**"
+      - "python/tests/unit/test_docs_examples.py"
       - ".github/workflows/docs.yml"
 
 permissions:
@@ -36,4 +43,27 @@ jobs:
       - name: Check relative links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2
         with:
-          args: --offline --no-progress '*.md' 'docs/**/*.md'
+          args: --offline --no-progress '*.md' 'docs/**/*.md' 'python/examples/*.md'
+
+  examples:
+    name: Docs examples and doctests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+
+      - name: Install Python 3.12.14
+        run: uv python install 3.12.14
+
+      - name: Install locked dependencies
+        run: uv sync --frozen --project python
+
+      - name: Run docs examples and doctests
+        run: uv run --project python pytest --doctest-modules python/chopstick python/tests/unit/test_docs_examples.py -q

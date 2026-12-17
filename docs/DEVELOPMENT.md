@@ -74,8 +74,10 @@ consecutive (`55001`-`55004`), seeds are `base_seed + worker_id`, and output
 directories are `worker_<id>_seed_<seed>` under `--output-root`. Duplicate
 ports, seeds or output directories are rejected with a non-zero exit status.
 
-To create the matching environments in Python:
+To create the matching environments in Python (illustrative Unity-client
+snippet; pass `use_mock=True` for a local smoke run):
 
+<!-- docs-test: illustrative -->
 ```python
 from chopstick_rl.training.workers import WorkerPool, assign_workers
 

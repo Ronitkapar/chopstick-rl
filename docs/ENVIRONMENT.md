@@ -11,8 +11,20 @@ The public entry point and custom-agent guide are in [API.md](API.md).
 import chopstick
 
 env = chopstick.make("SuperHeavyCatch-v0", use_unity=False)
-# or: gymnasium.make("SuperHeavyCatch-v0") after importing chopstick
+try:
+    observation, info = env.reset(seed=42)
+    observation, reward, terminated, truncated, info = env.step(
+        env.action_space.sample()
+    )
+finally:
+    env.close()
+```
 
+`gymnasium.make("SuperHeavyCatch-v0", use_unity=False)` also works after
+importing `chopstick`. Illustrative interface summary (not runnable as-is):
+
+<!-- docs-test: illustrative -->
+```python
 class ChopstickEnv(gym.Env):
     observation_space: spaces.Box      # normalized float32 vector
     action_space: spaces.Box | spaces.Discrete

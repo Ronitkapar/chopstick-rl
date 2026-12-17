@@ -25,7 +25,8 @@ import chopstick
 
 `chopstick` is the stable public package. The implementation remains in
 `chopstick_rl`, which the reference algorithms, training CLI and tests import
-directly.
+directly. Standalone `python` blocks in this document run in CI against
+`use_unity=False`; interface sketches are explicitly marked as illustrative.
 
 ## Create an environment
 
@@ -56,8 +57,13 @@ import gymnasium as gym
 import chopstick  # registration side effect
 
 env = gym.make("SuperHeavyCatch-v0", use_unity=False)
-# gym.make returns the standard wrapper stack; use env.unwrapped for
-# get_observation() and other ChopstickEnv-specific methods.
+try:
+    observation, info = env.reset(seed=42)
+    # gym.make returns the standard wrapper stack; use env.unwrapped for
+    # get_observation() and other ChopstickEnv-specific methods.
+    latest = env.unwrapped.get_observation()
+finally:
+    env.close()
 ```
 
 ### `make()` arguments
@@ -74,9 +80,10 @@ env = gym.make("SuperHeavyCatch-v0", use_unity=False)
 
 `chopstick.make()` returns a `chopstick.ChopstickEnv` directly, so its custom
 methods are not hidden behind Gymnasium wrappers. Unity already truncates
-episodes at its configured step limit. The standard spaces and methods are
-available:
+episodes at its configured step limit. Illustrative interface summary (not
+runnable as-is):
 
+<!-- docs-test: illustrative -->
 ```python
 class ChopstickEnv:
     action_space: gymnasium.spaces.Space
@@ -101,8 +108,9 @@ altitudes and wind overrides are later-phase work.
 
 ### `step(action)`
 
-Returns the Gymnasium five-tuple:
+Returns the Gymnasium five-tuple (illustrative unpacking):
 
+<!-- docs-test: illustrative -->
 ```python
 observation, reward, terminated, truncated, info
 ```
@@ -144,8 +152,9 @@ be updated when those exist.
 
 ### Action
 
-Continuous mode:
+Continuous mode (illustrative space definition):
 
+<!-- docs-test: illustrative -->
 ```python
 Box(low=[0, -1, -1, -1, -1, -1, -1, -1],
     high=[1, 1, 1, 1, 1, 1, 1, 1],
@@ -157,6 +166,21 @@ pair and grid-fin yaw pair. Discrete mode uses `Discrete(6561)` (`3^8`): throttl
 is quantised to 0/0.5/1 and every other channel to -1/0/+1. The discrete grid is
 a convenience for DQN/AlphaZero-style experiments, not a claim that three levels
 are sufficient for high-performance control.
+
+```python
+import chopstick
+
+env = chopstick.make(
+    "SuperHeavyCatch-v0",
+    use_unity=False,
+    config={"environment": {"control_mode": "discrete"}},
+)
+try:
+    observation, info = env.reset(seed=0)
+    observation, reward, terminated, truncated, info = env.step(0)
+finally:
+    env.close()
+```
 
 ## `info` diagnostics
 
@@ -181,9 +205,16 @@ The Unity application window is the renderer. Python does not receive RGB
 frames in this version, so `render_mode` supports only `None` and `"human"`.
 
 ```python
-env = chopstick.make("SuperHeavyCatch-v0", render_mode="human")
-env.render()  # compatibility hook; returns None
+import chopstick
+
+env = chopstick.make("SuperHeavyCatch-v0", use_unity=False, render_mode="human")
+try:
+    env.render()  # compatibility hook; returns None
+finally:
+    env.close()
 ```
+
+Omit `use_unity=False` when connecting to a live Unity window.
 
 Requesting `"rgb_array"` raises `ValueError`. Do not interpret `render()` as a
 promise that frames are available to Python. For visual inspection, run Unity

@@ -1,15 +1,16 @@
 """CHOPSTICK: a Gymnasium-style environment for rocket-catching research.
 
-Typical use::
-
-    import chopstick
-
-    env = chopstick.make("SuperHeavyCatch-v0", use_unity=False)
-    observation, info = env.reset(seed=42)
-    observation, reward, terminated, truncated, info = env.step(
-        env.action_space.sample()
-    )
-    env.close()
+Examples
+--------
+>>> import chopstick
+>>> env = chopstick.make("SuperHeavyCatch-v0", use_unity=False)
+>>> observation, info = env.reset(seed=42)
+>>> observation, reward, terminated, truncated, info = env.step(
+...     env.action_space.sample()
+... )
+>>> observation.shape
+(36,)
+>>> env.close()
 
 Importing this package registers ``SuperHeavyCatch-v0`` with Gymnasium, so
 ``gymnasium.make`` also works.  The implementation remains in
