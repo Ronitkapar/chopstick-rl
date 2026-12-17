@@ -15,8 +15,9 @@ accepts any Gymnasium-compatible agent.
 
 ## 1. Common interface
 
-Every learner consumes the same `ChopstickEnv`:
+Every learner consumes the same `ChopstickEnv` (illustrative step loop):
 
+<!-- docs-test: illustrative -->
 ```python
 obs, info = env.reset(seed=seed)                    # obs: normalized float vector
 obs, reward, terminated, truncated, info = env.step(action)

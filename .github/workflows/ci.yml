@@ -42,6 +42,9 @@ jobs:
       - name: Pytest (unit + mock bridge integration)
         run: uv run --project python pytest python/tests -q
 
+      - name: Doctests (public API)
+        run: uv run --project python pytest --doctest-modules python/chopstick -q
+
       - name: C# structural check
         run: uv run --project python python scripts/check_csharp_syntax.py
 
