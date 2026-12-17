@@ -41,12 +41,12 @@ class DocSnippet:
         return f"{self.rel_path}:L{self.line}"
 
 
-def _extract_python_snippets(path: Path) -> tuple[list[DocSnippet], list[str]]:
-    """Extract fenced ``python`` blocks and report orphaned illustrative markers."""
-    rel_path = path.relative_to(ROOT).as_posix()
+def _extract_python_snippets(path: Path, root: Path = ROOT) -> tuple[list[DocSnippet], list[str]]:
+    """Extract fenced ``python`` blocks and report malformed fences or markers."""
+    rel_path = path.relative_to(root).as_posix() if path.is_relative_to(root) else path.name
     lines = path.read_text(encoding="utf-8").splitlines()
     snippets: list[DocSnippet] = []
-    orphan_markers: list[str] = []
+    parse_errors: list[str] = []
 
     in_fence = False
     fence_is_python = False
@@ -60,7 +60,9 @@ def _extract_python_snippets(path: Path) -> tuple[list[DocSnippet], list[str]]:
         if not in_fence:
             if stripped == ILLUSTRATIVE_MARKER:
                 if pending_marker_line is not None:
-                    orphan_markers.append(f"{rel_path}:L{pending_marker_line}")
+                    parse_errors.append(
+                        f"{rel_path}:L{pending_marker_line} (orphaned illustrative marker)"
+                    )
                 pending_marker_line = line_no
                 continue
 
@@ -70,14 +72,18 @@ def _extract_python_snippets(path: Path) -> tuple[list[DocSnippet], list[str]]:
                 fence_is_python = info == "python"
                 fence_illustrative = pending_marker_line is not None
                 if not fence_is_python and pending_marker_line is not None:
-                    orphan_markers.append(f"{rel_path}:L{pending_marker_line}")
+                    parse_errors.append(
+                        f"{rel_path}:L{pending_marker_line} (orphaned illustrative marker)"
+                    )
                 pending_marker_line = None
                 fence_start_line = line_no
                 buffer = []
                 continue
 
             if stripped and pending_marker_line is not None:
-                orphan_markers.append(f"{rel_path}:L{pending_marker_line}")
+                parse_errors.append(
+                    f"{rel_path}:L{pending_marker_line} (orphaned illustrative marker)"
+                )
                 pending_marker_line = None
         else:
             if stripped == "```":
@@ -98,22 +104,24 @@ def _extract_python_snippets(path: Path) -> tuple[list[DocSnippet], list[str]]:
             elif fence_is_python:
                 buffer.append(line)
 
+    if in_fence:
+        parse_errors.append(f"{rel_path}:L{fence_start_line} (unclosed code fence)")
     if pending_marker_line is not None:
-        orphan_markers.append(f"{rel_path}:L{pending_marker_line}")
-    return snippets, orphan_markers
+        parse_errors.append(f"{rel_path}:L{pending_marker_line} (orphaned illustrative marker)")
+    return snippets, parse_errors
 
 
 def _collect_all_snippets() -> tuple[list[DocSnippet], list[str]]:
     all_snippets: list[DocSnippet] = []
-    all_orphans: list[str] = []
+    all_errors: list[str] = []
     for doc_path in PUBLIC_DOC_FILES:
-        snippets, orphans = _extract_python_snippets(doc_path)
+        snippets, errors = _extract_python_snippets(doc_path)
         all_snippets.extend(snippets)
-        all_orphans.extend(orphans)
-    return all_snippets, all_orphans
+        all_errors.extend(errors)
+    return all_snippets, all_errors
 
 
-ALL_SNIPPETS, ORPHAN_MARKERS = _collect_all_snippets()
+ALL_SNIPPETS, PARSE_ERRORS = _collect_all_snippets()
 RUNNABLE_SNIPPETS = [snippet for snippet in ALL_SNIPPETS if not snippet.illustrative]
 
 
@@ -127,7 +135,7 @@ def test_markdown_python_snippet(snippet: DocSnippet) -> None:
 
 def test_docs_separate_runnable_and_illustrative_snippets() -> None:
     """Public API docs include both runnable snippets and explicit illustrative markers."""
-    assert not ORPHAN_MARKERS, f"orphaned illustrative markers: {ORPHAN_MARKERS}"
+    assert not PARSE_ERRORS, f"markdown docs parse errors: {PARSE_ERRORS}"
     by_file: dict[str, list[DocSnippet]] = {}
     for snippet in ALL_SNIPPETS:
         by_file.setdefault(snippet.rel_path, []).append(snippet)
@@ -136,6 +144,19 @@ def test_docs_separate_runnable_and_illustrative_snippets() -> None:
         doc_snippets = by_file.get(required_doc, [])
         assert any(not s.illustrative for s in doc_snippets), f"no runnable blocks in {required_doc}"
         assert any(s.illustrative for s in doc_snippets), f"no illustrative blocks in {required_doc}"
+
+
+def test_extract_python_snippets_flags_unclosed_fence_and_orphan_marker(tmp_path: Path) -> None:
+    """Malformed markdown fails loudly instead of silently skipping snippets."""
+    unclosed = tmp_path / "unclosed.md"
+    unclosed.write_text("```python\nimport chopstick\n", encoding="utf-8")
+    _, unclosed_errors = _extract_python_snippets(unclosed, root=tmp_path)
+    assert any("unclosed code fence" in err for err in unclosed_errors)
+
+    orphan = tmp_path / "orphan.md"
+    orphan.write_text(f"{ILLUSTRATIVE_MARKER}\nnot a fence\n", encoding="utf-8")
+    _, orphan_errors = _extract_python_snippets(orphan, root=tmp_path)
+    assert any("orphaned illustrative marker" in err for err in orphan_errors)
 
 
 @pytest.mark.parametrize(
