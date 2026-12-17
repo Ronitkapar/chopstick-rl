@@ -234,7 +234,7 @@ PR which local checks you ran and which you could not run.
 | `auto-merge.yml` | Dependabot PR | Enables squash auto-merge for patch and minor updates. Major updates need review. |
 | `changelog-sync.yml` | Push to `main` | Rebuilds `[Unreleased]` from conventional commits since the last `v*` tag and opens a PR. |
 | `contributors.yml` | Push to `main`, weekly | Rebuilds the README contributors wall and opens a PR when it changed. |
-| `star-gate.yml` | PR opened or updated | Checks that the PR author starred the repository. Bot accounts are exempt. |
+| `star-gate.yml` | PR opened or updated | Checks that the PR author is in the repository's stargazer list. Bot accounts are exempt. |
 
 The two sync workflows need a `SYNC_TOKEN` secret: a fine-grained personal
 access token with Contents and Pull requests write access. When the secret is

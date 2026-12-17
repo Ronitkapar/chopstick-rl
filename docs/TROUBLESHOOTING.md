@@ -137,6 +137,7 @@ fresh clones do not fail.
 
 ### The star gate is red on a pull request
 
-The PR author has not starred the repository. Star it, then push a commit or
-close and reopen the PR. Bot accounts are exempt. This is a policy check, not a
-test failure.
+The PR author has not starred the repository. The check reads the repository's
+public stargazer list, so a private profile still passes. If the star is
+missing, star the repository, then push a commit or close and reopen the PR.
+Bot accounts are exempt. This is a policy check, not a test failure.
