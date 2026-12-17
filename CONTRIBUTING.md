@@ -152,9 +152,8 @@ normal. It is not a failure of your patch.
 
 PRs also pass a star gate: the author must star the repository before the
 `Author starred the repo` check turns green. Bot accounts are exempt. The gate
-reads the repository's public stargazer list, so a private profile still
-passes. If the check is red, star the repository, then push a commit or reopen
-the PR.
+reads the repository's stargazer list, so a private profile still passes. If
+the check is red, star the repository, then push a commit or reopen the PR.
 
 ## Code style
 

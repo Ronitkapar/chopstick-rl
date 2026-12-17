@@ -1,9 +1,12 @@
 name: Star gate
 
 # pull_request_target (not pull_request): this job never checks out PR code.
-# It only reads this repository's stargazer list and comments on the PR, so the
-# base workflow runs on fork PRs without exposing secrets to untrusted code.
-# The stargazer list is public even when the author's profile is private.
+# It only reads the stargazer list and comments on the PR, so the base workflow
+# runs on fork PRs without exposing secrets to untrusted code.
+# The stargazer endpoint is restricted to admins and collaborators, so the
+# Actions token gets 403. SYNC_TOKEN has the needed read access and sees stars
+# from private profiles. Without it, fall back to the author's public starred
+# list, which is empty for private profiles.
 on:
   # zizmor: ignore[dangerous-triggers] -- safe use: no checkout, no PR code
   # execution, and no secrets. The token is scoped to this job and only
@@ -30,6 +33,7 @@ jobs:
       - name: Check the stargazer list
         env:
           GH_TOKEN: ${{ github.token }}
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -81,20 +85,39 @@ jobs:
             gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file "$RUNNER_TEMP/star-gate-nag.md"
           }
 
+          if [ -n "${SYNC_TOKEN:-}" ]; then
+            use_stargazers=1
+            target="$AUTHOR"
+            source="the stargazers of $REPO"
+          else
+            use_stargazers=0
+            target="$REPO"
+            source="the starred repositories of $AUTHOR"
+          fi
+
+          list_page() {
+            local page="$1"
+            if [ "$use_stargazers" = 1 ]; then
+              GH_TOKEN="$SYNC_TOKEN" gh api "repos/$REPO/stargazers?per_page=100&page=$page" --jq '.[].login'
+            else
+              gh api "users/$AUTHOR/starred?per_page=100&page=$page" --jq '.[].full_name'
+            fi
+          }
+
           page=1
           while :; do
-            if ! gh api "repos/$REPO/stargazers?per_page=100&page=$page" --jq '.[].login' > "$RUNNER_TEMP/stargazers.txt"; then
-              echo "::error title=Star check failed::Could not read the stargazers for $REPO."
+            if ! list_page "$page" > "$RUNNER_TEMP/star-list.txt"; then
+              echo "::error title=Star check failed::Could not read $source."
               exit 1
             fi
 
-            if grep -Fixq "$AUTHOR" "$RUNNER_TEMP/stargazers.txt"; then
+            if grep -Fixq "$target" "$RUNNER_TEMP/star-list.txt"; then
               echo "::notice::$AUTHOR starred $REPO."
               remove_nag
               exit 0
             fi
 
-            if [ "$(wc -l < "$RUNNER_TEMP/stargazers.txt")" -lt 100 ]; then
+            if [ "$(wc -l < "$RUNNER_TEMP/star-list.txt")" -lt 100 ]; then
               break
             fi
 
