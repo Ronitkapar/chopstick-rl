@@ -133,10 +133,13 @@ the only clue.
 The `SYNC_TOKEN` secret is missing. Create a fine-grained PAT with Contents and
 Pull requests write access for this repository, then add it under **Settings >
 Secrets and variables > Actions**. The workflows skip on purpose so forks and
-fresh clones do not fail.
+fresh clones do not fail. The star gate also uses this token to read the
+restricted stargazer list. Without it, the gate falls back to the author's
+public starred list, which is empty for a private profile.
 
 ### The star gate is red on a pull request
 
-The PR author has not starred the repository. Star it, then push a commit or
-close and reopen the PR. Bot accounts are exempt. This is a policy check, not a
-test failure.
+The PR author has not starred the repository. The check reads the repository's
+stargazer list with `SYNC_TOKEN`, so a private profile still passes. If the
+star is missing, star the repository, then push a commit or close and reopen
+the PR. Bot accounts are exempt. This is a policy check, not a test failure.

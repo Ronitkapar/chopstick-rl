@@ -13,6 +13,11 @@ All notable changes to CHOPSTICK are recorded here. The format follows
 - Complete training, evaluation and bridge audit ([da6c7e1](https://github.com/darshi1337/chopstick-rl/commit/da6c7e1ffdc23d8d4d7cc89073f22c1d004e11fb))
 - Add collision-free multi-worker orchestration (#37) ([51ef66a](https://github.com/darshi1337/chopstick-rl/commit/51ef66aff364cb4eab469dbc912f0ae429c53989))
 
+### Fixed
+
+- Check the repository stargazers in the star gate ([3a3e2c4](https://github.com/darshi1337/chopstick-rl/commit/3a3e2c44778780edeb0f5f6f7c55b150348214fd))
+- Read stargazers with the sync token in the star gate ([0a00994](https://github.com/darshi1337/chopstick-rl/commit/0a00994e93e685912d411e929644a9f40606ec07))
+
 ### Security
 
 - Support Python 3.11-3.12 and upgrade filelock and pillow (#6) ([fcd9632](https://github.com/darshi1337/chopstick-rl/commit/fcd9632ebf26bde9b3a73d118bf7788c8e3e3b9f))

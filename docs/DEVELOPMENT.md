@@ -236,12 +236,15 @@ PR which local checks you ran and which you could not run.
 | `auto-merge.yml` | Dependabot PR | Enables squash auto-merge for patch and minor updates. Major updates need review. |
 | `changelog-sync.yml` | Push to `main` | Rebuilds `[Unreleased]` from conventional commits since the last `v*` tag and opens a PR. |
 | `contributors.yml` | Push to `main`, weekly | Rebuilds the README contributors wall and opens a PR when it changed. |
-| `star-gate.yml` | PR opened or updated | Checks that the PR author starred the repository. Bot accounts are exempt. |
+| `star-gate.yml` | PR opened or updated | Checks that the PR author is in the repository's stargazer list. Bot accounts are exempt. |
 
-The two sync workflows need a `SYNC_TOKEN` secret: a fine-grained personal
-access token with Contents and Pull requests write access. When the secret is
-missing, the job posts a notice and skips instead of failing. Add it under
-**Settings > Secrets and variables > Actions**.
+The two sync workflows and the star gate use a `SYNC_TOKEN` secret: a
+fine-grained personal access token with Contents and Pull requests write
+access. The star gate uses Contents read to list stargazers, because GitHub
+restricts that endpoint to admins and collaborators. Without the secret, the
+gate falls back to the author's public starred list, and the sync workflows
+post a notice and skip instead of failing. Add it under **Settings > Secrets
+and variables > Actions**.
 
 Branch protection on `main` requires the CI jobs, CodeQL, the Gitleaks scan,
 dependency review and the star gate before a PR can merge.
