@@ -65,7 +65,10 @@ def compare_runs(
 
     episodes = load_episodes(runs)
     if pid_rows:
-        episodes = pd.concat([episodes, pd.DataFrame(pid_rows)], ignore_index=True)
+        pid_frame = pd.DataFrame(pid_rows)
+        if "run_id" not in pid_frame.columns:
+            pid_frame["run_id"] = "pid"
+        episodes = pd.concat([episodes, pid_frame], ignore_index=True)
     if episodes.empty:
         raise ValueError("comparison has no episodes")
 
@@ -81,13 +84,19 @@ def compare_runs(
         "catch_accuracy": plot_catch_accuracy(episodes, output),
         "summary": plot_summary(summary, output),
     }
+    summary_records = [
+        {key: (None if pd.isna(value) else value) for key, value in record.items()}
+        for record in summary.to_dict(orient="records")
+    ]
     report = {
         "runs": [str(path) for path in runs],
         "total_episodes": len(episodes),
         "algorithms": sorted(str(value) for value in episodes["algorithm"].unique()),
         "include_pid": bool(pid_rows),
         "window": int(window),
-        "summary": summary.to_dict(orient="records"),
+        "aggregation": "seed_level",
+        "ci_method": "student_t_95",
+        "summary": summary_records,
         "plots": {name: str(path) for name, path in plot_paths.items()},
     }
     report_path = output / "comparison_summary.json"

@@ -15,8 +15,8 @@
 #   - code_revision: 40-char git commit SHA (clean tree for reportable/strong)
 #   - config_hash: 64-char SHA-256 hex digest from run_metadata.json
 #   - seeds:
-#       train: list of integer base seeds (or [] for non-trained baselines)
-#       eval_held_out: list of integer evaluation seeds (disjoint from train episode seeds)
+#       train: list of unique integer base seeds (or [] for non-trained baselines)
+#       eval_held_out: list of unique integer evaluation seeds (disjoint from train episode seeds)
 #       train_episodes_per_seed: integer >= 1 (used to check episode-seed overlap)
 #   - environment_version:
 #       unity: Unity editor/build version (e.g. "6000.3.29f1")
@@ -28,7 +28,8 @@
 #       os: OS/platform string
 #       wall_clock_seconds: numeric total wall-clock duration
 #   - run_manifests: list of repo-relative paths or immutable URLs (+ sha256)
-#       pointing to run_metadata.json, summary.json, config.yaml, and comparison_summary.json
+#       covering run_metadata.json, summary.json, config.yaml, and comparison_summary.json
+#       (either individual files or a sha256-pinned archive with `contains: [...]`)
 #   - checkpoint_hashes: mapping of checkpoint name -> 64-char SHA-256 hex digest
 #   - command: exact shell command(s) to reproduce training, --eval, and compare
 #   - figures: list of curated figure paths/URLs (empty list if none)

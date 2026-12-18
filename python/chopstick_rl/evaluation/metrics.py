@@ -2,9 +2,104 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
+
+# Exact two-tailed 95% Student-t critical values (t_{0.975, df}) for df = 1..30.
+_T_CRIT_95: dict[int, float] = {
+    1: 12.706205,
+    2: 4.302653,
+    3: 3.182446,
+    4: 2.776445,
+    5: 2.570582,
+    6: 2.446912,
+    7: 2.364624,
+    8: 2.306004,
+    9: 2.262157,
+    10: 2.228139,
+    11: 2.200985,
+    12: 2.178813,
+    13: 2.160369,
+    14: 2.144787,
+    15: 2.131450,
+    16: 2.119905,
+    17: 2.109816,
+    18: 2.100922,
+    19: 2.093024,
+    20: 2.085963,
+    21: 2.079614,
+    22: 2.073873,
+    23: 2.068658,
+    24: 2.063899,
+    25: 2.059539,
+    26: 2.055529,
+    27: 2.051831,
+    28: 2.048407,
+    29: 2.045230,
+    30: 2.042272,
+}
+
+
+def _t_critical_95(df: int) -> float:
+    """Return the two-tailed 95% Student-t critical value for ``df >= 1``."""
+    if df <= 0:
+        raise ValueError("degrees of freedom must be positive")
+    if df in _T_CRIT_95:
+        return _T_CRIT_95[df]
+    # Cornish-Fisher expansion (accurate to < 2e-6 for df > 30).
+    z = 1.959963984540054
+    return (
+        z
+        + (z**3 + z) / (4.0 * df)
+        + (5.0 * z**5 + 16.0 * z**3 + 3.0 * z) / (96.0 * df**2)
+        + (3.0 * z**7 + 19.0 * z**5 + 17.0 * z**3 - 15.0 * z) / (384.0 * df**3)
+    )
+
+
+def _ci95_half_width(values: pd.Series) -> float:
+    """Compute the 95% Student-t CI half-width across seed-level samples."""
+    clean = values.dropna()
+    count = len(clean)
+    if count < 2:
+        return float("nan")
+    std = float(clean.std(ddof=1))
+    return _t_critical_95(count - 1) * std / math.sqrt(count)
+
+
+def _seed_group_key(episodes: pd.DataFrame) -> pd.Series:
+    """Identify the independent run/seed unit for each episode row."""
+    has_run = (
+        episodes["run_id"].notna()
+        if "run_id" in episodes.columns
+        else pd.Series(False, index=episodes.index)
+    )
+    has_base = (
+        episodes["base_seed"].notna()
+        if "base_seed" in episodes.columns
+        else pd.Series(False, index=episodes.index)
+    )
+    has_seed = (
+        episodes["seed"].notna()
+        if "seed" in episodes.columns
+        else pd.Series(False, index=episodes.index)
+    )
+
+    keys: list[str] = []
+    for idx in episodes.index:
+        if has_run.loc[idx] and has_base.loc[idx]:
+            keys.append(f"{episodes.at[idx, 'run_id']}::seed={episodes.at[idx, 'base_seed']}")
+        elif has_run.loc[idx]:
+            keys.append(str(episodes.at[idx, "run_id"]))
+        elif has_base.loc[idx]:
+            keys.append(str(episodes.at[idx, "base_seed"]))
+        elif has_seed.loc[idx]:
+            keys.append(str(episodes.at[idx, "seed"]))
+        else:
+            keys.append("default")
+    return pd.Series(keys, index=episodes.index, dtype="object")
 
 
 def load_episodes(paths: list[str | Path]) -> pd.DataFrame:
@@ -15,38 +110,84 @@ def load_episodes(paths: list[str | Path]) -> pd.DataFrame:
         csv_path = source if source.is_file() else source / "episodes.csv"
         if not csv_path.is_file():
             raise FileNotFoundError(f"no episodes.csv in run: {source}")
-        frames.append(pd.read_csv(csv_path))
+        frame = pd.read_csv(csv_path)
+        if "run_id" not in frame.columns:
+            frame["run_id"] = str(csv_path.resolve())
+        frames.append(frame)
     if not frames:
         return pd.DataFrame()
     return pd.concat(frames, ignore_index=True)
 
 
 def summarize(episodes: pd.DataFrame) -> pd.DataFrame:
-    """Compute per-algorithm summary statistics across all seeds."""
+    """Compute per-algorithm summary statistics aggregated at the seed/run level.
+
+    Episodes are first averaged within each independent run/seed so every seed
+    receives equal weight regardless of episode count. Dispersion (sample
+    standard deviation, min-max range, and 95% Student-t CI half-width) is then
+    computed across those seed-level summaries.
+    """
     if episodes.empty:
         return pd.DataFrame()
-    grouped = episodes.groupby("algorithm")
-    summary = grouped.agg(
-        episodes=("episode", "count"),
-        seeds=("seed", "nunique"),
-        mean_reward=("episode_reward", "mean"),
-        std_reward=("episode_reward", "std"),
-        success_rate=("catch_success", "mean"),
-        std_success_rate=("catch_success", "std"),
-        mean_steps=("steps", "mean"),
-    )
-    summary["total_steps"] = grouped["steps"].sum()
-    if "model_steps" in episodes.columns:
-        summary["total_model_steps"] = grouped["model_steps"].sum()
-    if "search_steps" in episodes.columns:
-        summary["total_search_steps"] = grouped["search_steps"].sum()
-    if "fuel_used" in episodes.columns:
-        summary["mean_fuel_used"] = grouped["fuel_used"].mean()
-    if "position_error" in episodes.columns:
-        summary["mean_position_error"] = grouped["position_error"].mean()
-    if "relative_velocity" in episodes.columns:
-        summary["mean_relative_velocity"] = grouped["relative_velocity"].mean()
-    return summary.reset_index()
+
+    data = episodes.copy()
+    data["catch_success"] = data["catch_success"].astype(float)
+    data["_seed_unit"] = _seed_group_key(data)
+
+    seed_agg: dict[str, tuple[str, str]] = {
+        "episodes": ("episode", "count"),
+        "mean_reward": ("episode_reward", "mean"),
+        "success_rate": ("catch_success", "mean"),
+        "mean_steps": ("steps", "mean"),
+        "total_steps": ("steps", "sum"),
+    }
+    if "model_steps" in data.columns:
+        seed_agg["total_model_steps"] = ("model_steps", "sum")
+    if "search_steps" in data.columns:
+        seed_agg["total_search_steps"] = ("search_steps", "sum")
+    if "fuel_used" in data.columns:
+        seed_agg["mean_fuel_used"] = ("fuel_used", "mean")
+    if "position_error" in data.columns:
+        seed_agg["mean_position_error"] = ("position_error", "mean")
+    if "relative_velocity" in data.columns:
+        seed_agg["mean_relative_velocity"] = ("relative_velocity", "mean")
+
+    per_seed = data.groupby(["algorithm", "_seed_unit"], as_index=False).agg(**seed_agg)
+
+    rows: list[dict[str, Any]] = []
+    for algorithm, group in per_seed.groupby("algorithm", sort=True):
+        row: dict[str, Any] = {
+            "algorithm": algorithm,
+            "episodes": int(group["episodes"].sum()),
+            "seeds": len(group),
+            "min_episodes_per_seed": int(group["episodes"].min()),
+            "max_episodes_per_seed": int(group["episodes"].max()),
+            "mean_reward": float(group["mean_reward"].mean()),
+            "std_reward": float(group["mean_reward"].std(ddof=1)),
+            "min_reward": float(group["mean_reward"].min()),
+            "max_reward": float(group["mean_reward"].max()),
+            "ci95_reward": _ci95_half_width(group["mean_reward"]),
+            "success_rate": float(group["success_rate"].mean()),
+            "std_success_rate": float(group["success_rate"].std(ddof=1)),
+            "min_success_rate": float(group["success_rate"].min()),
+            "max_success_rate": float(group["success_rate"].max()),
+            "ci95_success_rate": _ci95_half_width(group["success_rate"]),
+            "mean_steps": float(group["mean_steps"].mean()),
+            "total_steps": int(group["total_steps"].sum()),
+        }
+        if "total_model_steps" in group.columns:
+            row["total_model_steps"] = int(group["total_model_steps"].sum())
+        if "total_search_steps" in group.columns:
+            row["total_search_steps"] = int(group["total_search_steps"].sum())
+        if "mean_fuel_used" in group.columns:
+            row["mean_fuel_used"] = float(group["mean_fuel_used"].mean())
+        if "mean_position_error" in group.columns:
+            row["mean_position_error"] = float(group["mean_position_error"].mean())
+        if "mean_relative_velocity" in group.columns:
+            row["mean_relative_velocity"] = float(group["mean_relative_velocity"].mean())
+        rows.append(row)
+
+    return pd.DataFrame(rows)
 
 
 def success_by_step(episodes: pd.DataFrame, window: int = 10) -> pd.DataFrame:

@@ -60,10 +60,10 @@ comparison CLIs.
 | `use_mock` | Boolean (`false` required for `preliminary`, `reportable`, and `strong`). |
 | `code_revision` | Full 40-character git commit SHA (from a clean tree for `reportable` and `strong`). |
 | `config_hash` | 64-character SHA-256 hex digest of the resolved config (`run_metadata.json` -> `config_hash`). |
-| `seeds` | Object with `train` (list of training base seeds), `eval_held_out` (list of held-out evaluation seeds), and `train_episodes_per_seed` (positive integer). For `reportable` and `strong`, `train` has at least 3 seeds and all training episode seeds (`base_seed + i`) are disjoint from `eval_held_out`. |
+| `seeds` | Object with `train` (list of unique training base seeds), `eval_held_out` (list of unique held-out evaluation seeds), and `train_episodes_per_seed` (positive integer). For `reportable` and `strong`, `train` has at least 3 seeds and all training episode seeds (`base_seed + i`) are disjoint from `eval_held_out`. |
 | `environment_version` | Object with `unity` (for example, `6000.3.29f1`), `observation_version` (currently `2`), and `chopstick_rl` package version. |
 | `hardware` | Object with `cpu`, `gpu` (or `"none"`), `os`, and `wall_clock_seconds`. |
-| `run_manifests` | Non-empty list of links or repo-relative paths to `run_metadata.json`, `summary.json`, `config.yaml`, and `comparison_summary.json` (immutable release/archive URLs with SHA-256 digests when artifacts are hosted outside git). |
+| `run_manifests` | Non-empty list of links or repo-relative paths covering `run_metadata.json`, `summary.json`, `config.yaml`, and `comparison_summary.json` (for `reportable`/`strong`, all four must be present as individual paths/URLs or declared in `contains` on a SHA-256-pinned archive object). |
 | `checkpoint_hashes` | Mapping of checkpoint identifier (for example, `ppo_seed1000/latest.pt`) to its 64-character SHA-256 hex digest (`sha256sum` / `Get-FileHash`). |
 | `command` | Exact command(s) used to run training, held-out `--eval`, and `chopstick_rl.evaluation.compare`. |
 | `figures` | List of curated figure paths or immutable URLs linked from the entry (may be empty if the entry reports tables only). |

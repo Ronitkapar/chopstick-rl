@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlparse
 
 import yaml
 
@@ -33,6 +34,14 @@ REQUIRED_ENTRY_FIELDS = (
     "checkpoint_hashes",
     "command",
     "figures",
+)
+REQUIRED_RUN_MANIFEST_ARTIFACTS = frozenset(
+    {
+        "run_metadata.json",
+        "summary.json",
+        "config.yaml",
+        "comparison_summary.json",
+    }
 )
 BENCHMARK_PLOT_FILENAMES = frozenset(
     {
@@ -66,14 +75,14 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _validate_artifact_ref(ref: Any, label: str, root: Path, errors: list[str]) -> None:
+def _validate_artifact_ref(ref: Any, label: str, root: Path, errors: list[str]) -> str | None:
     if isinstance(ref, str):
         target = ref.strip()
     elif isinstance(ref, dict):
         raw_target = ref.get("path") or ref.get("url")
         if not isinstance(raw_target, str) or not raw_target.strip():
             errors.append(f"{label}: artifact object must include a non-empty 'path' or 'url'")
-            return
+            return None
         target = raw_target.strip()
         if "sha256" in ref and not (
             isinstance(ref["sha256"], str) and SHA256_RE.match(ref["sha256"])
@@ -81,19 +90,67 @@ def _validate_artifact_ref(ref: Any, label: str, root: Path, errors: list[str]) 
             errors.append(f"{label}: invalid sha256 digest")
     else:
         errors.append(f"{label}: artifact reference must be a string or mapping")
-        return
+        return None
 
     if not target:
         errors.append(f"{label}: artifact reference cannot be empty")
-        return
+        return None
     if _is_url(target):
-        return
+        return target
     normalized = target.lstrip("./")
     if normalized.startswith("experiments/results/"):
         errors.append(f"{label}: tracked artifacts must not live under experiments/results/")
-        return
+        return None
     if not (root / normalized).is_file():
         errors.append(f"{label}: local artifact not found: {normalized}")
+        return None
+    return normalized
+
+
+def _artifact_basename(target: str) -> str:
+    if _is_url(target):
+        return PurePosixPath(urlparse(target).path).name
+    return Path(target).name
+
+
+def _collect_manifest_artifacts(
+    manifest: Any, label: str, root: Path, errors: list[str]
+) -> set[str]:
+    target = _validate_artifact_ref(manifest, label, root, errors)
+    if target is None:
+        return set()
+
+    covered: set[str] = set()
+    basename = _artifact_basename(target)
+    if basename in REQUIRED_RUN_MANIFEST_ARTIFACTS:
+        covered.add(basename)
+
+    if isinstance(manifest, dict):
+        if "kind" in manifest:
+            kind = manifest["kind"]
+            if not isinstance(kind, str) or kind not in REQUIRED_RUN_MANIFEST_ARTIFACTS:
+                errors.append(
+                    f"{label}: 'kind' must be one of {sorted(REQUIRED_RUN_MANIFEST_ARTIFACTS)}"
+                )
+            else:
+                covered.add(kind)
+        if "contains" in manifest:
+            contains = manifest["contains"]
+            if (
+                not isinstance(contains, list)
+                or not contains
+                or not all(isinstance(item, str) and item.strip() for item in contains)
+            ):
+                errors.append(f"{label}: 'contains' must be a non-empty list of artifact names")
+            else:
+                if "sha256" not in manifest:
+                    errors.append(
+                        f"{label}: manifest bundle declaring 'contains' requires a 'sha256' digest"
+                    )
+                for item in contains:
+                    if item in REQUIRED_RUN_MANIFEST_ARTIFACTS:
+                        covered.add(item)
+    return covered
 
 
 def _validate_entry(entry: Any, index: int, seen_ids: set[str], root: Path) -> list[str]:
@@ -155,6 +212,8 @@ def _validate_entry(entry: Any, index: int, seen_ids: set[str], root: Path) -> l
             errors.append(f"{prefix}: 'seeds.eval_held_out' must be a list of integers")
         else:
             eval_seeds = list(raw_eval_seeds)
+            if len(set(eval_seeds)) != len(eval_seeds):
+                errors.append(f"{prefix}: 'seeds.eval_held_out' must not contain duplicates")
         if not _is_int(episodes_per_seed) or episodes_per_seed <= 0:
             errors.append(f"{prefix}: 'seeds.train_episodes_per_seed' must be a positive integer")
 
@@ -205,8 +264,20 @@ def _validate_entry(entry: Any, index: int, seen_ids: set[str], root: Path) -> l
     if not isinstance(manifests, list) or not manifests:
         errors.append(f"{prefix}: 'run_manifests' must be a non-empty list")
     else:
+        covered_artifacts: set[str] = set()
         for idx, manifest in enumerate(manifests):
-            _validate_artifact_ref(manifest, f"{prefix}.run_manifests[{idx}]", root, errors)
+            covered_artifacts.update(
+                _collect_manifest_artifacts(
+                    manifest, f"{prefix}.run_manifests[{idx}]", root, errors
+                )
+            )
+        if level in README_ELIGIBLE_LEVELS:
+            missing_artifacts = sorted(REQUIRED_RUN_MANIFEST_ARTIFACTS - covered_artifacts)
+            if missing_artifacts:
+                errors.append(
+                    f"{prefix}: '{level}' results must cover required run_manifests artifacts: "
+                    f"{', '.join(missing_artifacts)}"
+                )
 
     ckpt_hashes = entry.get("checkpoint_hashes")
     if not isinstance(ckpt_hashes, dict):
@@ -250,7 +321,7 @@ def _validate_entry(entry: Any, index: int, seen_ids: set[str], root: Path) -> l
                 errors.append(f"{prefix}: 'pid_baseline' requires integer seed and episodes > 0")
             elif eval_seeds:
                 pid_eval_set = {pid_seed + i for i in range(pid_episodes)}
-                if pid_eval_set != set(eval_seeds):
+                if pid_eval_set != set(eval_seeds) or pid_episodes != len(eval_seeds):
                     errors.append(
                         f"{prefix}: 'pid_baseline' seeds must match 'seeds.eval_held_out'"
                     )
@@ -395,10 +466,11 @@ def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list
 
 
 def _make_valid_entry(tmp_path: Path, *, level: str = "reportable") -> dict[str, Any]:
-    manifest = tmp_path / "docs" / "results" / "run_metadata.json"
-    figure = tmp_path / "docs" / "results" / "reward_vs_steps.png"
-    manifest.parent.mkdir(parents=True, exist_ok=True)
-    manifest.write_text("{}\n", encoding="utf-8")
+    results_dir = tmp_path / "docs" / "results"
+    results_dir.mkdir(parents=True, exist_ok=True)
+    for name in sorted(REQUIRED_RUN_MANIFEST_ARTIFACTS):
+        (results_dir / name).write_text("{}\n", encoding="utf-8")
+    figure = results_dir / "reward_vs_steps.png"
     figure.write_bytes(b"png")
 
     entry: dict[str, Any] = {
@@ -425,7 +497,12 @@ def _make_valid_entry(tmp_path: Path, *, level: str = "reportable") -> dict[str,
             "os": "Linux-6.8-x86_64",
             "wall_clock_seconds": 3600.0,
         },
-        "run_manifests": ["docs/results/run_metadata.json"],
+        "run_manifests": [
+            "docs/results/run_metadata.json",
+            "docs/results/summary.json",
+            "docs/results/config.yaml",
+            "docs/results/comparison_summary.json",
+        ],
         "checkpoint_hashes": {
             "ppo_seed1000/latest.pt": "c" * 64,
         },
@@ -553,6 +630,86 @@ def test_validate_results_index_rejects_invalid_entries(tmp_path: Path) -> None:
     assert "overlap training episode seeds" in joined
     assert "missing required field 'checkpoint_hashes'" in joined
     assert "reproduced_by" in joined
+
+
+def test_validate_results_index_rejects_duplicate_eval_seeds_and_incomplete_manifests(
+    tmp_path: Path,
+) -> None:
+    """Duplicate held-out eval seeds and incomplete run_manifests are rejected."""
+    (tmp_path / "docs").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs" / "RESULTS.md").write_text("# Policy\n", encoding="utf-8")
+    (tmp_path / "docs" / "BENCHMARK_PROTOCOL.md").write_text("# Protocol\n", encoding="utf-8")
+
+    dup_eval_entry = _make_valid_entry(tmp_path, level="reportable")
+    dup_eval_entry["seeds"]["eval_held_out"] = [100000, 100000]
+    dup_eval_entry["pid_baseline"]["seed"] = 100000
+    dup_eval_entry["pid_baseline"]["episodes"] = 1
+    dup_eval_entry["run_manifests"] = ["docs/results/run_metadata.json"]
+
+    errors = validate_results_index(
+        {
+            "schema_version": 1,
+            "policy": "docs/RESULTS.md",
+            "protocol": "docs/BENCHMARK_PROTOCOL.md",
+            "readme_status": "published_results_indexed",
+            "results": [dup_eval_entry],
+        },
+        root=tmp_path,
+    )
+    joined = "\n".join(errors)
+    assert "'seeds.eval_held_out' must not contain duplicates" in joined
+    assert "comparison_summary.json, config.yaml, summary.json" in joined
+
+    bundle_entry = _make_valid_entry(tmp_path, level="reportable")
+    bundle_entry["run_manifests"] = [
+        {
+            "url": "https://example.org/releases/v0.1/ppo_benchmark_bundle.tar.gz",
+            "sha256": "d" * 64,
+            "contains": [
+                "run_metadata.json",
+                "summary.json",
+                "config.yaml",
+                "comparison_summary.json",
+            ],
+        }
+    ]
+    assert (
+        validate_results_index(
+            {
+                "schema_version": 1,
+                "policy": "docs/RESULTS.md",
+                "protocol": "docs/BENCHMARK_PROTOCOL.md",
+                "readme_status": "published_results_indexed",
+                "results": [bundle_entry],
+            },
+            root=tmp_path,
+        )
+        == []
+    )
+
+    unpinned_bundle = _make_valid_entry(tmp_path, level="reportable")
+    unpinned_bundle["run_manifests"] = [
+        {
+            "url": "https://example.org/releases/v0.1/ppo_benchmark_bundle.tar.gz",
+            "contains": [
+                "run_metadata.json",
+                "summary.json",
+                "config.yaml",
+                "comparison_summary.json",
+            ],
+        }
+    ]
+    bundle_errors = validate_results_index(
+        {
+            "schema_version": 1,
+            "policy": "docs/RESULTS.md",
+            "protocol": "docs/BENCHMARK_PROTOCOL.md",
+            "readme_status": "published_results_indexed",
+            "results": [unpinned_bundle],
+        },
+        root=tmp_path,
+    )
+    assert any("requires a 'sha256' digest" in err for err in bundle_errors)
 
 
 def test_validate_readme_claims_rejects_unbacked_and_low_evidence_claims(tmp_path: Path) -> None:

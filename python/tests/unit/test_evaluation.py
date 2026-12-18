@@ -44,6 +44,63 @@ def test_summary_statistics() -> None:
     assert summary.loc["ppo", "mean_reward"] == 2.0
     assert summary.loc["dqn", "success_rate"] == pytest.approx(2 / 3)
     assert summary.loc["ppo", "total_steps"] == 30
+    assert summary.loc["ppo", "seeds"] == 1
+    assert summary.loc["ppo", "min_reward"] == 2.0
+    assert summary.loc["ppo", "max_reward"] == 2.0
+    assert pd.isna(summary.loc["ppo", "ci95_reward"])
+
+
+def test_summary_aggregates_equally_across_seeds_with_minmax_and_ci95() -> None:
+    """Seed means receive equal weight even when episode counts differ across seeds."""
+    rows: list[dict[str, object]] = []
+    # Seed 1000 has 1 episode (reward=0, success=0); seeds 2000..5000 have 3 episodes each.
+    seed_specs = [
+        (1000, [0.0], [0.0]),
+        (2000, [10.0, 10.0, 10.0], [1.0, 1.0, 1.0]),
+        (3000, [20.0, 20.0, 20.0], [1.0, 1.0, 0.0]),
+        (4000, [30.0, 30.0, 30.0], [1.0, 1.0, 1.0]),
+        (5000, [40.0, 40.0, 40.0], [1.0, 0.0, 0.0]),
+    ]
+    for base_seed, rewards, catches in seed_specs:
+        for episode, (reward, success) in enumerate(zip(rewards, catches, strict=True)):
+            rows.append(
+                {
+                    "algorithm": "ppo",
+                    "base_seed": base_seed,
+                    "seed": base_seed + episode,
+                    "episode": episode,
+                    "episode_reward": reward,
+                    "catch_success": success,
+                    "steps": 10,
+                }
+            )
+    summary = summarize(pd.DataFrame(rows)).set_index("algorithm")
+    expected_seed_rewards = np.array([0.0, 10.0, 20.0, 30.0, 40.0])
+    expected_seed_success = np.array([0.0, 1.0, 2.0 / 3.0, 1.0, 1.0 / 3.0])
+    # t_{0.975, df=4} = 2.776445
+    t_crit_df4 = 2.776445
+
+    assert summary.loc["ppo", "seeds"] == 5
+    assert summary.loc["ppo", "episodes"] == 13
+    assert summary.loc["ppo", "min_episodes_per_seed"] == 1
+    assert summary.loc["ppo", "max_episodes_per_seed"] == 3
+    assert summary.loc["ppo", "mean_reward"] == pytest.approx(20.0)
+    assert summary.loc["ppo", "min_reward"] == pytest.approx(0.0)
+    assert summary.loc["ppo", "max_reward"] == pytest.approx(40.0)
+    assert summary.loc["ppo", "std_reward"] == pytest.approx(
+        float(expected_seed_rewards.std(ddof=1))
+    )
+    assert summary.loc["ppo", "ci95_reward"] == pytest.approx(
+        t_crit_df4 * float(expected_seed_rewards.std(ddof=1)) / np.sqrt(5.0),
+        rel=1e-5,
+    )
+    assert summary.loc["ppo", "success_rate"] == pytest.approx(float(expected_seed_success.mean()))
+    assert summary.loc["ppo", "min_success_rate"] == pytest.approx(0.0)
+    assert summary.loc["ppo", "max_success_rate"] == pytest.approx(1.0)
+    assert summary.loc["ppo", "ci95_success_rate"] == pytest.approx(
+        t_crit_df4 * float(expected_seed_success.std(ddof=1)) / np.sqrt(5.0),
+        rel=1e-5,
+    )
 
 
 def test_plots_are_written(tmp_path: Path) -> None:
@@ -222,3 +279,71 @@ def test_comparison_cli_writes_summaries_and_four_plots(tmp_path: Path) -> None:
     report = json.loads((output / "comparison_summary.json").read_text(encoding="utf-8"))
     algorithms = {row["algorithm"] for row in report["summary"]}
     assert algorithms == {"dqn", "ppo", "pid"}
+    assert report["aggregation"] == "seed_level"
+    assert report["ci_method"] == "student_t_95"
+
+
+def test_comparison_cli_aggregates_heldout_eval_runs_at_seed_level(tmp_path: Path) -> None:
+    """Held-out eval runs sharing identical eval seeds are aggregated per run first."""
+    run_dirs: list[str] = []
+    # Three trained PPO seeds evaluated on identical held-out seeds 100000..100002,
+    # with unequal episode counts on seed 1 to verify equal per-seed weighting.
+    eval_specs = [
+        ("ppo_seed1000_eval", [100000], [0.0], [0.0]),
+        ("ppo_seed2000_eval", [100000, 100001, 100002], [10.0, 10.0, 10.0], [1.0, 1.0, 1.0]),
+        ("ppo_seed3000_eval", [100000, 100001, 100002], [20.0, 20.0, 20.0], [1.0, 1.0, 1.0]),
+    ]
+    for name, eval_seeds, rewards, catches in eval_specs:
+        run_dir = tmp_path / name
+        run_dir.mkdir(parents=True)
+        pd.DataFrame(
+            [
+                {
+                    "episode": idx,
+                    "algorithm": "ppo",
+                    "seed": eval_seed,
+                    "deterministic": True,
+                    "episode_reward": reward,
+                    "catch_success": success,
+                    "steps": 5,
+                    "position_error": 1.0,
+                    "relative_velocity": 1.0,
+                }
+                for idx, (eval_seed, reward, success) in enumerate(
+                    zip(eval_seeds, rewards, catches, strict=True)
+                )
+            ]
+        ).to_csv(run_dir / "episodes.csv", index=False)
+        run_dirs.append(str(run_dir))
+
+    output = tmp_path / "comparison_heldout"
+    assert (
+        compare_main(
+            [
+                "--runs",
+                *run_dirs,
+                "--output-dir",
+                str(output),
+                "--include-pid",
+                "--pid-use-mock",
+                "--pid-seed",
+                "100000",
+                "--pid-episodes",
+                "3",
+                "--pid-max-steps",
+                "3",
+            ]
+        )
+        == 0
+    )
+    report = json.loads((output / "comparison_summary.json").read_text(encoding="utf-8"))
+    by_algo = {row["algorithm"]: row for row in report["summary"]}
+    assert by_algo["ppo"]["seeds"] == 3
+    assert by_algo["ppo"]["episodes"] == 7
+    assert by_algo["ppo"]["mean_reward"] == pytest.approx(10.0)
+    assert by_algo["ppo"]["min_reward"] == pytest.approx(0.0)
+    assert by_algo["ppo"]["max_reward"] == pytest.approx(20.0)
+    assert by_algo["ppo"]["ci95_reward"] is not None
+    assert by_algo["pid"]["seeds"] == 1
+    assert by_algo["pid"]["episodes"] == 3
+    assert by_algo["pid"]["ci95_reward"] is None

@@ -134,8 +134,9 @@ python -m chopstick_rl.evaluation.compare \
 The comparison directory contains:
 
 - `comparison_episodes.csv` — all loaded episode rows;
-- `comparison_summary.csv` and `comparison_summary.json` — per-algorithm means,
-  standard deviations, seed counts and step totals;
+- `comparison_summary.csv` and `comparison_summary.json` — seed/run-level
+  per-algorithm means, standard deviations, min–max ranges, 95% Student-t
+  confidence-interval half-widths, seed counts, and step totals;
 - `reward_vs_steps.png` — episode reward against cumulative real steps;
 - `success_vs_steps.png` — rolling catch-success rate;
 - `catch_accuracy.png` — position-error and relative-velocity distributions;
