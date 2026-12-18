@@ -1,0 +1,42 @@
+# Curated registry of published CHOPSTICK results.
+#
+# Policy:   docs/RESULTS.md
+# Protocol: docs/BENCHMARK_PROTOCOL.md
+#
+# Raw run outputs stay under experiments/results/ (gitignored and rejected by CI).
+# Only curated entries that satisfy docs/RESULTS.md belong here.
+#
+# Required fields for every entry in `results`:
+#   - id: unique lowercase slug (e.g. unity-v01-ppo-vs-pid)
+#   - title: short factual description
+#   - claim_summary: one-sentence summary of the supported claim
+#   - evidence_level: smoke | preliminary | reportable | strong
+#   - use_mock: boolean (must be false for preliminary, reportable, strong)
+#   - code_revision: 40-char git commit SHA (clean tree for reportable/strong)
+#   - config_hash: 64-char SHA-256 hex digest from run_metadata.json
+#   - seeds:
+#       train: list of integer base seeds (or [] for non-trained baselines)
+#       eval_held_out: list of integer evaluation seeds (disjoint from train episode seeds)
+#       train_episodes_per_seed: integer >= 1 (used to check episode-seed overlap)
+#   - environment_version:
+#       unity: Unity editor/build version (e.g. "6000.3.29f1")
+#       observation_version: integer (currently 2)
+#       chopstick_rl: package version (e.g. "0.1.0")
+#   - hardware:
+#       cpu: CPU model string
+#       gpu: GPU model string or "none"
+#       os: OS/platform string
+#       wall_clock_seconds: numeric total wall-clock duration
+#   - run_manifests: list of repo-relative paths or immutable URLs (+ sha256)
+#       pointing to run_metadata.json, summary.json, config.yaml, and comparison_summary.json
+#   - checkpoint_hashes: mapping of checkpoint name -> 64-char SHA-256 hex digest
+#   - command: exact shell command(s) to reproduce training, --eval, and compare
+#   - figures: list of curated figure paths/URLs (empty list if none)
+#   - pid_baseline: required for reportable/strong (seed, episodes, use_mock: false, manifest)
+#   - reproduced_by: required for strong (independent run link/id, hardware, date)
+
+schema_version: 1
+policy: docs/RESULTS.md
+protocol: docs/BENCHMARK_PROTOCOL.md
+readme_status: no_unity_results_claimed
+results: []

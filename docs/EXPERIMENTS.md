@@ -5,7 +5,10 @@ resolved config and run metadata, checkpoints, episode CSVs, TensorBoard logs, a
 PID baseline, comparison summaries and four Matplotlib figures. The full path is
 exercised against the local mock in the test suite. **No real Unity results exist
 yet and none are claimed here.** Run multi-seed experiments against Unity before
-using these plots for comparisons.
+using these plots for comparisons; see the
+[results and claims policy](RESULTS.md),
+[benchmark protocol](BENCHMARK_PROTOCOL.md), and
+[results index](results/index.yaml).
 
 ## Common training interface
 
@@ -153,6 +156,10 @@ figure must include all available seeds and the baseline; no figure may show
 only the best run.
 
 ## Statistical protocol
+
+See [docs/BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md) for the full
+reproducible seed-block, held-out evaluation, PID baseline, and uncertainty
+protocol, and [docs/RESULTS.md](RESULTS.md) for publication evidence levels.
 
 - At least 3 seeds per algorithm for comparisons; 5 preferred for final results.
 - Report mean ± standard deviation (or min/max bands) across seeds.

@@ -36,6 +36,7 @@ Checks I did not run, and why:
 - [ ] This PR does not present a mock run as a real Unity training result.
 - [ ] This PR does not commit `python/configs/local*.yaml`, run output, checkpoints or `Library/`.
 - [ ] New or changed commands in the docs were run, or are marked as untested.
+- [ ] Any performance claim, results table, or figure change updates `docs/results/index.yaml` and meets the evidence bar in `docs/RESULTS.md` (or N/A if no claims changed).
 
 ## AI assistance
 

@@ -59,7 +59,10 @@ anything that speaks the Gymnasium API.
   [environment contract](docs/ENVIRONMENT.md).
 - **Understand the design:** [architecture](docs/ARCHITECTURE.md),
   [physics](docs/PHYSICS.md), [RL algorithms](docs/RL_ALGORITHMS.md).
-- **Run experiments:** [experiments guide](docs/EXPERIMENTS.md).
+- **Run experiments:** [experiments guide](docs/EXPERIMENTS.md),
+  [benchmark protocol](docs/BENCHMARK_PROTOCOL.md),
+  [results and claims policy](docs/RESULTS.md),
+  [results index](docs/results/index.yaml).
 - **Build and maintain:** [development guide](docs/DEVELOPMENT.md),
   [3D assets](docs/ASSETS.md), [troubleshooting](docs/TROUBLESHOOTING.md).
 - **History:** [changelog](CHANGELOG.md).
@@ -86,7 +89,9 @@ Short version:
   36-float/8-action round-trip.
 - The full physics acceptance matrix (hover, fuel burn, manual catch) is still
   pending.
-- Mock runs are smoke tests, not benchmarks. No Unity training result is claimed.
+- Mock runs are smoke tests, not benchmarks. No Unity training result is claimed
+  (see the [results and claims policy](docs/RESULTS.md) and
+  [results index](docs/results/index.yaml)).
 
 ## Contributing
 
