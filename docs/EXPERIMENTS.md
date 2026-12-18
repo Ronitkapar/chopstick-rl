@@ -137,8 +137,10 @@ The comparison directory contains:
 - `comparison_summary.csv` and `comparison_summary.json` — seed/run-level
   per-algorithm means, standard deviations, min–max ranges, 95% Student-t
   confidence-interval half-widths, seed counts, and step totals;
-- `reward_vs_steps.png` — episode reward against cumulative real steps;
-- `success_vs_steps.png` — rolling catch-success rate;
+- `reward_vs_steps.png` — across-seed mean episode reward against real steps
+  (with shaded `± 1 std` band when `seeds >= 2`);
+- `success_vs_steps.png` — across-seed rolling catch-success rate against real
+  steps (with shaded `± 1 std` band when `seeds >= 2`);
 - `catch_accuracy.png` — position-error and relative-velocity distributions;
 - `algorithm_summary.png` — mean reward and success rate.
 

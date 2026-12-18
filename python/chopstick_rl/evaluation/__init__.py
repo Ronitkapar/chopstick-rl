@@ -5,11 +5,17 @@ from __future__ import annotations
 from typing import Any
 
 from chopstick_rl.evaluation.baselines import PIDBaseline
-from chopstick_rl.evaluation.metrics import load_episodes, success_by_step, summarize
+from chopstick_rl.evaluation.metrics import (
+    learning_curve_stats,
+    load_episodes,
+    success_by_step,
+    summarize,
+)
 
 __all__ = [
     "PIDBaseline",
     "compare_runs",
+    "learning_curve_stats",
     "load_episodes",
     "run_pid_baseline",
     "success_by_step",

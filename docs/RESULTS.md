@@ -63,7 +63,7 @@ comparison CLIs.
 | `seeds` | Object with `train` (list of unique training base seeds), `eval_held_out` (list of unique held-out evaluation seeds), and `train_episodes_per_seed` (positive integer). For `reportable` and `strong`, `train` has at least 3 seeds and all training episode seeds (`base_seed + i`) are disjoint from `eval_held_out`. |
 | `environment_version` | Object with `unity` (for example, `6000.3.29f1`), `observation_version` (currently `2`), and `chopstick_rl` package version. |
 | `hardware` | Object with `cpu`, `gpu` (or `"none"`), `os`, and `wall_clock_seconds`. |
-| `run_manifests` | Non-empty list of links or repo-relative paths covering `run_metadata.json`, `summary.json`, `config.yaml`, and `comparison_summary.json` (for `reportable`/`strong`, all four must be present as individual paths/URLs or declared in `contains` on a SHA-256-pinned archive object). |
+| `run_manifests` | Non-empty list of strict repo-relative paths or `{url, sha256}` mappings covering `run_metadata.json`, `summary.json`, `config.yaml`, and `comparison_summary.json` (every URL manifest reference must include a 64-character `sha256` digest; for `reportable`/`strong`, all four files must be covered individually or via `contains` on a SHA-256-pinned archive object). |
 | `checkpoint_hashes` | Mapping of checkpoint identifier (for example, `ppo_seed1000/latest.pt`) to its 64-character SHA-256 hex digest (`sha256sum` / `Get-FileHash`). |
 | `command` | Exact command(s) used to run training, held-out `--eval`, and `chopstick_rl.evaluation.compare`. |
 | `figures` | List of curated figure paths or immutable URLs linked from the entry (may be empty if the entry reports tables only). |

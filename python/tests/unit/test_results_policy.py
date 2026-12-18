@@ -60,10 +60,55 @@ IMAGE_REF_RE = re.compile(
     r"!\[[^\]]*\]\(([^)]+)\)|<img\b[^>]*\bsrc=[\"']([^\"']+)[\"']",
     re.IGNORECASE,
 )
-METRIC_CLAIM_ROW_RE = re.compile(
-    r"^\|[^|\n]*(?:catch success|success rate|mean return|episode return)[^|\n]*\|"
-    r"[^|\n]*\d+(?:\.\d+)?\s*%?[^|\n]*\|",
-    re.IGNORECASE | re.MULTILINE,
+WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+TABLE_SEPARATOR_RE = re.compile(r"^\|\s*:?-{2,}:?(?:\s*\|\s*:?-{2,}:?)+\s*\|?\s*$")
+ALGO_NAME_RE = re.compile(
+    r"\b(?:ppo|dqn|trpo|grpo|reinforce|pets|alphazero|pid)\b",
+    re.IGNORECASE,
+)
+AGENT_SUBJECT_RE = re.compile(
+    r"\b(?:ppo|dqn|trpo|grpo|reinforce|pets|alphazero|pid|"
+    r"(?:our|the|trained)\s+(?:policy|agent|learner|baseline))\b",
+    re.IGNORECASE,
+)
+PERF_VERB_RE = re.compile(
+    r"\b(?:reach(?:es|ed)?|achiev(?:e|es|ed)|attains?|scores?|gets?|obtains?|"
+    r"yields?|averages?|outperforms?|beats?|converges?)\b",
+    re.IGNORECASE,
+)
+TABLE_METRIC_RE = re.compile(
+    r"\b(?:catch(?:es)?|success|reward|return|score|accuracy|win\s+rate|landing|"
+    r"position\s+error|relative\s+velocity|fuel\s+used|held-out|eval(?:uation)?)\b",
+    re.IGNORECASE,
+)
+PROSE_CONTEXT_RE = re.compile(
+    r"\b(?:ppo|dqn|trpo|grpo|reinforce|pets|alphazero|pid|agent|policy|learner|"
+    r"baseline|algorithm|success|catch(?:es)?|land(?:ing|s)?|reward|return|rate|"
+    r"accuracy|win|score|episode|seed|held-out|benchmark|outperform\w*|beat\w*|"
+    r"improv\w*|reach\w*|achiev\w*)\b",
+    re.IGNORECASE,
+)
+PROSE_METRIC_VALUE_RE = re.compile(
+    r"\b(?:catch(?:es)?\s+rate|success\s+rate|win\s+rate|landing\s+rate|"
+    r"catch\s+accuracy|mean\s+reward|mean\s+return|average\s+reward|average\s+return|"
+    r"episode\s+reward|episode\s+return|held-out\s+reward|held-out\s+return|"
+    r"held-out\s+success)\b[^.!?\n]{0,40}?(?:[+-]?\d+(?:\.\d+)?)",
+    re.IGNORECASE,
+)
+PROSE_RATIO_CLAIM_RE = re.compile(
+    r"(?:\b\d+\s*(?:/|out\s+of)\s*\d+\s+"
+    r"(?:catches|episodes|trials|runs|seeds|landings|boosters|attempts)\b|"
+    r"\b(?:caught|landed|succeeded(?:\s+in)?)\s+\d+\s*(?:/|out\s+of)\s*\d+\b)",
+    re.IGNORECASE,
+)
+UNCERTAINTY_CLAIM_RE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:±|\+/-)\s*\d+(?:\.\d+)?")
+PERCENT_RE = re.compile(r"\b\d+(?:\.\d+)?\s*%")
+NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_.-])\d+(?:\.\d+)?(?![A-Za-z0-9_])")
+ENV_SPEC_TOKEN_RE = re.compile(
+    r"\b(?:\d+-float|\d+-action|36\s+floats|8\s+continuous\s+channels|"
+    r"6561\s+discrete|unity\s+\d+|gymnasium\s+\d+(?:\.x|\.\d+)?|"
+    r"python\s+3\.\d+(?:\s*\|\s*3\.\d+)?|3d\s+assets)\b",
+    re.IGNORECASE,
 )
 
 
@@ -75,7 +120,30 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _validate_artifact_ref(ref: Any, label: str, root: Path, errors: list[str]) -> str | None:
+def _normalize_repo_relative_path(raw: str) -> str | None:
+    """Validate and normalize a strictly repo-relative POSIX path."""
+    value = raw.strip()
+    if not value or "\\" in value:
+        return None
+    if value.startswith(("/", "~")) or WINDOWS_DRIVE_RE.match(value):
+        return None
+    value = value.removeprefix("./")
+    parts = value.split("/")
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        return None
+    return "/".join(parts)
+
+
+def _validate_artifact_ref(
+    ref: Any,
+    label: str,
+    root: Path,
+    errors: list[str],
+    *,
+    require_url_sha256: bool = False,
+) -> str | None:
+    has_sha256_key = False
+    has_valid_sha256 = False
     if isinstance(ref, str):
         target = ref.strip()
     elif isinstance(ref, dict):
@@ -84,10 +152,12 @@ def _validate_artifact_ref(ref: Any, label: str, root: Path, errors: list[str]) 
             errors.append(f"{label}: artifact object must include a non-empty 'path' or 'url'")
             return None
         target = raw_target.strip()
-        if "sha256" in ref and not (
-            isinstance(ref["sha256"], str) and SHA256_RE.match(ref["sha256"])
-        ):
-            errors.append(f"{label}: invalid sha256 digest")
+        if "sha256" in ref:
+            has_sha256_key = True
+            if isinstance(ref["sha256"], str) and SHA256_RE.match(ref["sha256"]):
+                has_valid_sha256 = True
+            else:
+                errors.append(f"{label}: invalid sha256 digest")
     else:
         errors.append(f"{label}: artifact reference must be a string or mapping")
         return None
@@ -96,12 +166,28 @@ def _validate_artifact_ref(ref: Any, label: str, root: Path, errors: list[str]) 
         errors.append(f"{label}: artifact reference cannot be empty")
         return None
     if _is_url(target):
+        if require_url_sha256 and not has_valid_sha256:
+            if not has_sha256_key:
+                errors.append(f"{label}: URL manifest reference requires a 'sha256' digest")
+            return None
         return target
-    normalized = target.lstrip("./")
+
+    normalized = _normalize_repo_relative_path(target)
+    if normalized is None:
+        errors.append(
+            f"{label}: local artifact path must be repo-relative without '..' or leading '/': "
+            f"{target}"
+        )
+        return None
     if normalized.startswith("experiments/results/"):
         errors.append(f"{label}: tracked artifacts must not live under experiments/results/")
         return None
-    if not (root / normalized).is_file():
+    resolved_root = root.resolve()
+    resolved_file = (root / normalized).resolve()
+    if not resolved_file.is_relative_to(resolved_root):
+        errors.append(f"{label}: local artifact escapes repository root: {normalized}")
+        return None
+    if not resolved_file.is_file():
         errors.append(f"{label}: local artifact not found: {normalized}")
         return None
     return normalized
@@ -110,13 +196,13 @@ def _validate_artifact_ref(ref: Any, label: str, root: Path, errors: list[str]) 
 def _artifact_basename(target: str) -> str:
     if _is_url(target):
         return PurePosixPath(urlparse(target).path).name
-    return Path(target).name
+    return PurePosixPath(target).name
 
 
 def _collect_manifest_artifacts(
     manifest: Any, label: str, root: Path, errors: list[str]
 ) -> set[str]:
-    target = _validate_artifact_ref(manifest, label, root, errors)
+    target = _validate_artifact_ref(manifest, label, root, errors, require_url_sha256=True)
     if target is None:
         return set()
 
@@ -326,7 +412,11 @@ def _validate_entry(entry: Any, index: int, seen_ids: set[str], root: Path) -> l
                         f"{prefix}: 'pid_baseline' seeds must match 'seeds.eval_held_out'"
                     )
             _validate_artifact_ref(
-                pid.get("manifest"), f"{prefix}.pid_baseline.manifest", root, errors
+                pid.get("manifest"),
+                f"{prefix}.pid_baseline.manifest",
+                root,
+                errors,
+                require_url_sha256=True,
             )
 
     if level == "strong":
@@ -363,8 +453,17 @@ def validate_results_index(data: Any, *, root: Path = ROOT) -> list[str]:
         rel = data.get(doc_key)
         if not isinstance(rel, str) or not rel.strip():
             errors.append(f"'{doc_key}' must be a non-empty repo-relative path")
-        elif not (root / rel).is_file():
-            errors.append(f"'{doc_key}' file not found: {rel}")
+        else:
+            normalized_doc = _normalize_repo_relative_path(rel)
+            if normalized_doc is None:
+                errors.append(f"'{doc_key}' must be a strict repo-relative path: {rel}")
+            else:
+                resolved_doc = (root / normalized_doc).resolve()
+                if (
+                    not resolved_doc.is_relative_to(root.resolve())
+                    or not resolved_doc.is_file()
+                ):
+                    errors.append(f"'{doc_key}' file not found: {normalized_doc}")
 
     readme_status = data.get("readme_status")
     if readme_status not in VALID_README_STATUSES:
@@ -386,8 +485,79 @@ def validate_results_index(data: Any, *, root: Path = ROOT) -> list[str]:
         errors.append(
             "readme_status is 'published_results_indexed' but no reportable or strong entry exists"
         )
+    if readme_status == "no_unity_results_claimed" and reportable_count > 0:
+        errors.append(
+            "readme_status is 'no_unity_results_claimed' but reportable or strong entries exist"
+        )
 
     return errors
+
+
+def _strip_non_prose_for_claims(markdown_text: str) -> str:
+    """Strip fenced code blocks, HTML comments/tags, and markdown link URLs."""
+    cleaned = re.sub(r"```[\s\S]*?```", "", markdown_text)
+    cleaned = re.sub(r"<!--[\s\S]*?-->", "", cleaned)
+    cleaned = re.sub(r"!?\[([^\]]*)\]\([^)]+\)", r"\1", cleaned)
+    cleaned = re.sub(r"<[^>]+>", "", cleaned)
+    return cleaned
+
+
+def _has_table_performance_claim(cleaned_text: str) -> bool:
+    """Detect numeric benchmark/performance claim rows in markdown tables."""
+    lines = [line.strip() for line in cleaned_text.splitlines()]
+    for idx, line in enumerate(lines):
+        if not line.startswith("|") or TABLE_SEPARATOR_RE.match(line):
+            continue
+        # Skip table header rows immediately preceding a |---|---| separator.
+        if idx + 1 < len(lines) and TABLE_SEPARATOR_RE.match(lines[idx + 1]):
+            continue
+        lowered = line.lower()
+        if "no unity results claimed" in lowered or "pending" in lowered:
+            continue
+        scrubbed = ENV_SPEC_TOKEN_RE.sub("", line)
+        if UNCERTAINTY_CLAIM_RE.search(scrubbed):
+            return True
+        has_number = bool(NUMBER_RE.search(scrubbed) or PERCENT_RE.search(scrubbed))
+        if not has_number:
+            continue
+        if (
+            ALGO_NAME_RE.search(scrubbed)
+            or PERCENT_RE.search(scrubbed)
+            or TABLE_METRIC_RE.search(scrubbed)
+        ):
+            return True
+    return False
+
+
+def _has_prose_performance_claim(cleaned_text: str) -> bool:
+    """Detect numeric benchmark/performance claims written in README prose."""
+    prose_lines = [
+        line for line in cleaned_text.splitlines() if not line.lstrip().startswith("|")
+    ]
+    for sentence in re.split(r"[.!?\n]+", "\n".join(prose_lines)):
+        text = sentence.strip()
+        if not text:
+            continue
+        lowered = text.lower()
+        if (
+            "no unity training result is claimed" in lowered
+            or "no unity results claimed" in lowered
+        ):
+            continue
+        scrubbed = ENV_SPEC_TOKEN_RE.sub("", text)
+        if UNCERTAINTY_CLAIM_RE.search(scrubbed):
+            return True
+        if PERCENT_RE.search(scrubbed) and PROSE_CONTEXT_RE.search(scrubbed):
+            return True
+        if PROSE_METRIC_VALUE_RE.search(scrubbed) or PROSE_RATIO_CLAIM_RE.search(scrubbed):
+            return True
+        if (
+            AGENT_SUBJECT_RE.search(scrubbed)
+            and PERF_VERB_RE.search(scrubbed)
+            and NUMBER_RE.search(scrubbed)
+        ):
+            return True
+    return False
 
 
 def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list[str]:
@@ -409,17 +579,36 @@ def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list
         for entry_id, entry in entries_by_id.items()
         if entry.get("evidence_level") in README_ELIGIBLE_LEVELS
     }
+    readme_status = index_data.get("readme_status")
+    if readme_status == "no_unity_results_claimed" and reportable_ids:
+        errors.append(
+            "readme_status is 'no_unity_results_claimed' but reportable or strong entries exist"
+        )
+    elif readme_status == "published_results_indexed" and not reportable_ids:
+        errors.append(
+            "readme_status is 'published_results_indexed' but no reportable or strong entry exists"
+        )
+
     reportable_figures: set[str] = set()
     for entry_id in reportable_ids:
         for fig in entries_by_id[entry_id].get("figures", []):
+            raw_fig: str | None = None
             if isinstance(fig, str):
-                reportable_figures.add(fig.lstrip("./"))
+                raw_fig = fig.strip()
             elif isinstance(fig, dict):
-                target = fig.get("path") or fig.get("url")
-                if isinstance(target, str):
-                    reportable_figures.add(target.lstrip("./"))
+                candidate = fig.get("path") or fig.get("url")
+                if isinstance(candidate, str):
+                    raw_fig = candidate.strip()
+            if raw_fig:
+                if _is_url(raw_fig):
+                    reportable_figures.add(raw_fig)
+                else:
+                    norm_fig = _normalize_repo_relative_path(raw_fig)
+                    if norm_fig is not None:
+                        reportable_figures.add(norm_fig)
 
     markers = RESULT_MARKER_RE.findall(readme_text)
+    valid_reportable_markers: list[str] = []
     for marker_id in markers:
         if marker_id not in entries_by_id:
             errors.append(f"README references unknown result id '{marker_id}'")
@@ -429,22 +618,37 @@ def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list
                 f"README references result '{marker_id}' with evidence_level='{level}'; "
                 "only reportable or strong entries may back README claims"
             )
+        else:
+            valid_reportable_markers.append(marker_id)
 
     for match in IMAGE_REF_RE.finditer(readme_text):
         src = (match.group(1) or match.group(2) or "").strip()
-        normalized = src.lstrip("./")
-        filename = Path(normalized).name
+        if _is_url(src):
+            normalized_src: str | None = src
+            filename = _artifact_basename(src)
+        else:
+            normalized_src = _normalize_repo_relative_path(src)
+            filename = PurePosixPath(src.replace("\\", "/")).name
         is_result_image = (
             filename in BENCHMARK_PLOT_FILENAMES
-            or normalized.startswith(("docs/results/", "experiments/results/"))
+            or (
+                normalized_src is not None
+                and normalized_src.startswith(("docs/results/", "experiments/results/"))
+            )
+            or "docs/results/" in src
+            or "experiments/results/" in src
         )
-        if is_result_image and normalized not in reportable_figures:
+        if is_result_image and (normalized_src is None or normalized_src not in reportable_figures):
             errors.append(
                 f"README embeds result figure '{src}' not backed by a reportable/strong "
                 "entry in docs/results/index.yaml"
             )
 
-    if not reportable_ids or index_data.get("readme_status") == "no_unity_results_claimed":
+    cleaned_for_claims = _strip_non_prose_for_claims(readme_text)
+    has_table_claim = _has_table_performance_claim(cleaned_for_claims)
+    has_prose_claim = _has_prose_performance_claim(cleaned_for_claims)
+
+    if not reportable_ids or readme_status == "no_unity_results_claimed":
         lowered = readme_text.lower()
         if (
             "no unity training result is claimed" not in lowered
@@ -456,11 +660,21 @@ def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list
             )
         if markers:
             errors.append("README must not include result markers while no results are published")
-        if METRIC_CLAIM_ROW_RE.search(readme_text):
+        if has_table_claim:
             errors.append(
                 "README contains a numeric performance claim table while "
                 "docs/results/index.yaml has no reportable or strong entries"
             )
+        if has_prose_claim:
+            errors.append(
+                "README contains a numeric performance claim in prose while "
+                "docs/results/index.yaml has no reportable or strong entries"
+            )
+    elif (has_table_claim or has_prose_claim) and not valid_reportable_markers:
+        errors.append(
+            "README contains a performance claim without a '<!-- result: <id> -->' marker "
+            "referencing a reportable or strong entry"
+        )
 
     return errors
 
@@ -711,6 +925,68 @@ def test_validate_results_index_rejects_duplicate_eval_seeds_and_incomplete_mani
     )
     assert any("requires a 'sha256' digest" in err for err in bundle_errors)
 
+    # Plain string URLs in run_manifests lack sha256 and must be rejected.
+    string_url_entry = _make_valid_entry(tmp_path, level="reportable")
+    string_url_entry["run_manifests"] = [
+        "https://example.org/releases/v0.1/run_metadata.json",
+        "https://example.org/releases/v0.1/summary.json",
+        "https://example.org/releases/v0.1/config.yaml",
+        "https://example.org/releases/v0.1/comparison_summary.json",
+    ]
+    string_url_errors = validate_results_index(
+        {
+            "schema_version": 1,
+            "policy": "docs/RESULTS.md",
+            "protocol": "docs/BENCHMARK_PROTOCOL.md",
+            "readme_status": "published_results_indexed",
+            "results": [string_url_entry],
+        },
+        root=tmp_path,
+    )
+    assert any(
+        "URL manifest reference requires a 'sha256' digest" in err for err in string_url_errors
+    )
+
+    # Traversal (`..`) and absolute paths must be rejected rather than stripped via lstrip("./").
+    traversal_entry = _make_valid_entry(tmp_path, level="reportable")
+    traversal_entry["run_manifests"] = [
+        "../docs/results/run_metadata.json",
+        "/docs/results/summary.json",
+        "docs/../docs/results/config.yaml",
+        "docs/results/comparison_summary.json",
+    ]
+    traversal_errors = validate_results_index(
+        {
+            "schema_version": 1,
+            "policy": "docs/RESULTS.md",
+            "protocol": "docs/BENCHMARK_PROTOCOL.md",
+            "readme_status": "published_results_indexed",
+            "results": [traversal_entry],
+        },
+        root=tmp_path,
+    )
+    traversal_joined = "\n".join(traversal_errors)
+    assert "../docs/results/run_metadata.json" in traversal_joined
+    assert "/docs/results/summary.json" in traversal_joined
+    assert "docs/../docs/results/config.yaml" in traversal_joined
+
+    # Contradictory readme_status ('no_unity_results_claimed' with reportable entry) fails.
+    contradictory_errors = validate_results_index(
+        {
+            "schema_version": 1,
+            "policy": "docs/RESULTS.md",
+            "protocol": "docs/BENCHMARK_PROTOCOL.md",
+            "readme_status": "no_unity_results_claimed",
+            "results": [_make_valid_entry(tmp_path, level="reportable")],
+        },
+        root=tmp_path,
+    )
+    assert any(
+        "readme_status is 'no_unity_results_claimed' but reportable or strong entries exist"
+        in err
+        for err in contradictory_errors
+    )
+
 
 def test_validate_readme_claims_rejects_unbacked_and_low_evidence_claims(tmp_path: Path) -> None:
     """README cannot cite smoke/preliminary entries or unindexed figures/tables."""
@@ -759,6 +1035,33 @@ def test_validate_readme_claims_rejects_unbacked_and_low_evidence_claims(tmp_pat
     valid_readme = (
         "[policy](docs/RESULTS.md) [index](docs/results/index.yaml)\n"
         f"<!-- result: {reportable_entry['id']} -->\n"
+        "PPO reaches 85% success on held-out Unity episodes.\n"
         "![Reward](docs/results/reward_vs_steps.png)\n"
     )
     assert validate_readme_claims(valid_readme, reportable_index) == []
+
+    # Numeric prose claim without any reportable entry is rejected.
+    prose_claim_readme = (
+        "No Unity training result is claimed.\n"
+        "See [policy](docs/RESULTS.md) and [index](docs/results/index.yaml).\n"
+        "PPO reaches 85% success on the catch tower.\n"
+    )
+    prose_errors = validate_readme_claims(prose_claim_readme, empty_index)
+    assert any("numeric performance claim in prose" in err for err in prose_errors)
+
+    # Differently labeled algorithm comparison table without reportable entry is rejected.
+    alt_table_readme = (
+        "No Unity training result is claimed.\n"
+        "See [policy](docs/RESULTS.md) and [index](docs/results/index.yaml).\n"
+        "| Learner | Held-out score |\n|---|---|\n| PPO | 142.5 |\n"
+    )
+    alt_table_errors = validate_readme_claims(alt_table_readme, empty_index)
+    assert any("numeric performance claim table" in err for err in alt_table_errors)
+
+    # Even when reportable entries exist, prose/table claims require a result marker.
+    unmarked_claim_readme = (
+        "See [policy](docs/RESULTS.md) and [index](docs/results/index.yaml).\n"
+        "PPO reaches 85% success on held-out Unity episodes.\n"
+    )
+    unmarked_errors = validate_readme_claims(unmarked_claim_readme, reportable_index)
+    assert any("without a '<!-- result: <id> -->' marker" in err for err in unmarked_errors)

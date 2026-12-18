@@ -27,9 +27,9 @@
 #       gpu: GPU model string or "none"
 #       os: OS/platform string
 #       wall_clock_seconds: numeric total wall-clock duration
-#   - run_manifests: list of repo-relative paths or immutable URLs (+ sha256)
+#   - run_manifests: list of strict repo-relative paths or `{url, sha256}` mappings
 #       covering run_metadata.json, summary.json, config.yaml, and comparison_summary.json
-#       (either individual files or a sha256-pinned archive with `contains: [...]`)
+#       (every URL manifest requires a 64-char sha256; archives declare `contains: [...]`)
 #   - checkpoint_hashes: mapping of checkpoint name -> 64-char SHA-256 hex digest
 #   - command: exact shell command(s) to reproduce training, --eval, and compare
 #   - figures: list of curated figure paths/URLs (empty list if none)

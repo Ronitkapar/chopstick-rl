@@ -129,16 +129,18 @@ Compute summary statistics at the **seed level** (aggregate held-out episodes
 within each run/seed first, then aggregate equally across seeds) so each training
 seed is one independent sample regardless of episode count.
 `chopstick_rl.evaluation.compare` implements this two-stage aggregation in
-`comparison_summary.csv` and `comparison_summary.json` (`aggregation: "seed_level"`,
-`ci_method: "student_t_95"`), reporting `PIDBaseline` as a single deterministic
-reference run (`seeds = 1`) over the held-out block:
+`comparison_summary.csv`, `comparison_summary.json` (`aggregation: "seed_level"`,
+`ci_method: "student_t_95"`, `curve_band: "std"`), and the generated figures,
+reporting `PIDBaseline` as a single deterministic reference run (`seeds = 1`) over
+the held-out block:
 
 - **Primary metrics:** held-out catch success rate (`catch_success` ->
   `success_rate`) and held-out mean episode return (`episode_reward` ->
   `mean_reward`).
 - **Control & safety metrics:** mean `fuel_used`, `position_error`, and
   `relative_velocity`, plus total `real_env_steps`, `model_sim_steps`,
-  `search_sim_steps`, and `wall_clock_seconds`.
+  `search_sim_steps` (emitted as `total_steps`, `total_model_steps`, and
+  `total_search_steps`), and `wall_clock_seconds`.
 - **Dispersion & uncertainty:**
   - Always report **mean ± standard deviation** across seeds (`seeds` /
     `n_seeds`), together with the **min–max range** (`min_reward`–`max_reward`,
@@ -149,7 +151,10 @@ reference run (`seeds = 1`) over the held-out block:
     by `chopstick_rl.evaluation.compare`; state the method if using a bootstrap
     interval instead).
   - For learning curves against `real_env_steps`, plot the across-seed mean with a
-    shaded ±1 std (or min–max / 95% CI) band and label the band in the legend.
+    shaded ±1 std (or min–max / 95% CI) band and label the band in the legend
+    (`plot_reward_curves` and `plot_success_rates` aggregate per-seed curves onto a
+    shared `real_env_steps` grid and draw `mean ± 1 std` bands automatically when
+    `seeds >= 2`).
 - **No selective reporting:** include every completed or failed seed in the
   assigned seed set. If a seed crashes or diverges, record it rather than dropping
   it.

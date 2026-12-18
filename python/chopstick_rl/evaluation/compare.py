@@ -96,6 +96,7 @@ def compare_runs(
         "window": int(window),
         "aggregation": "seed_level",
         "ci_method": "student_t_95",
+        "curve_band": "std",
         "summary": summary_records,
         "plots": {name: str(path) for name, path in plot_paths.items()},
     }

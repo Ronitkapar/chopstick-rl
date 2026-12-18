@@ -12,8 +12,13 @@ import pytest
 import yaml
 from chopstick_rl.evaluation.baselines import PIDBaseline
 from chopstick_rl.evaluation.compare import main as compare_main
-from chopstick_rl.evaluation.metrics import summarize
-from chopstick_rl.visualization.plots import plot_reward_curves, plot_success_rates, plot_summary
+from chopstick_rl.evaluation.metrics import learning_curve_stats, success_by_step, summarize
+from chopstick_rl.visualization.plots import (
+    _plot_seeded_curve,
+    plot_reward_curves,
+    plot_success_rates,
+    plot_summary,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -347,3 +352,53 @@ def test_comparison_cli_aggregates_heldout_eval_runs_at_seed_level(tmp_path: Pat
     assert by_algo["pid"]["seeds"] == 1
     assert by_algo["pid"]["episodes"] == 3
     assert by_algo["pid"]["ci95_reward"] is None
+    assert report["curve_band"] == "std"
+
+
+def test_learning_curves_aggregate_across_seeds_with_shaded_bands(tmp_path: Path) -> None:
+    """Learning curves reset step cumsum per seed and draw across-seed uncertainty bands."""
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import PolyCollection
+
+    rows = []
+    for base_seed, offset in ((1000, 0.0), (2000, 10.0), (3000, 20.0)):
+        for ep in range(3):
+            rows.append(
+                {
+                    "algorithm": "ppo",
+                    "base_seed": base_seed,
+                    "seed": base_seed + ep,
+                    "episode": ep,
+                    "episode_reward": offset + float(ep),
+                    "catch_success": float(ep >= 1 or base_seed == 3000),
+                    "steps": 10,
+                }
+            )
+    episodes = pd.DataFrame(rows)
+
+    per_seed_success = success_by_step(episodes, window=2)
+    # Cumulative steps reset within each seed (max 30, not 90 across 3 seeds).
+    assert per_seed_success["cumulative_steps"].max() == 30
+
+    curves = learning_curve_stats(episodes, value_col="episode_reward")
+    assert curves["real_env_steps"].tolist() == [10.0, 20.0, 30.0]
+    assert curves["seeds"].tolist() == [3, 3, 3]
+    assert curves["mean"].tolist() == pytest.approx([10.0, 11.0, 12.0])
+    assert curves["min"].tolist() == pytest.approx([0.0, 1.0, 2.0])
+    assert curves["max"].tolist() == pytest.approx([20.0, 21.0, 22.0])
+    assert curves["std"].tolist() == pytest.approx([10.0, 10.0, 10.0])
+
+    fig, axis = plt.subplots()
+    try:
+        _plot_seeded_curve(axis, curves, band="std")
+        poly_bands = [child for child in axis.collections if isinstance(child, PolyCollection)]
+        assert len(poly_bands) == 1
+        labels = [line.get_label() for line in axis.get_lines()]
+        assert labels == ["ppo (mean ± 1 std, n=3)"]
+    finally:
+        plt.close(fig)
+
+    reward_png = plot_reward_curves(episodes, tmp_path)
+    success_png = plot_success_rates(episodes, tmp_path, window=2)
+    assert reward_png.is_file() and reward_png.stat().st_size > 1000
+    assert success_png.is_file() and success_png.stat().st_size > 1000

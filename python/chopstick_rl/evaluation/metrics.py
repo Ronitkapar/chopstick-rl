@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 # Exact two-tailed 95% Student-t critical values (t_{0.975, df}) for df = 1..30.
@@ -191,12 +192,76 @@ def summarize(episodes: pd.DataFrame) -> pd.DataFrame:
 
 
 def success_by_step(episodes: pd.DataFrame, window: int = 10) -> pd.DataFrame:
-    """Rolling success rate per algorithm ordered by cumulative steps."""
+    """Rolling success rate per seed and algorithm ordered by cumulative steps."""
     if episodes.empty:
         return pd.DataFrame()
     data = episodes.copy()
-    data["cumulative_steps"] = data.groupby("algorithm")["steps"].cumsum()
-    data["rolling_success"] = data.groupby("algorithm")["catch_success"].transform(
+    data["catch_success"] = data["catch_success"].astype(float)
+    data["_seed_unit"] = _seed_group_key(data)
+    if "episode" in data.columns:
+        data = data.sort_values(["algorithm", "_seed_unit", "episode"], kind="mergesort")
+    grouped = data.groupby(["algorithm", "_seed_unit"], sort=False)
+    data["cumulative_steps"] = grouped["steps"].cumsum()
+    data["rolling_success"] = grouped["catch_success"].transform(
         lambda values: values.rolling(window, min_periods=1).mean()
     )
     return data
+
+
+def learning_curve_stats(
+    episodes: pd.DataFrame,
+    value_col: str = "episode_reward",
+    max_points: int = 250,
+) -> pd.DataFrame:
+    """Aggregate per-seed curves onto a shared real-step grid per algorithm."""
+    columns = ["algorithm", "real_env_steps", "seeds", "mean", "std", "min", "max", "ci95"]
+    if episodes.empty:
+        return pd.DataFrame(columns=columns)
+
+    data = episodes.copy()
+    if "_seed_unit" not in data.columns:
+        data["_seed_unit"] = _seed_group_key(data)
+    if "episode" in data.columns:
+        data = data.sort_values(["algorithm", "_seed_unit", "episode"], kind="mergesort")
+    if "cumulative_steps" not in data.columns:
+        data["cumulative_steps"] = data.groupby(["algorithm", "_seed_unit"], sort=False)[
+            "steps"
+        ].cumsum()
+
+    rows: list[dict[str, Any]] = []
+    for algorithm, algo_group in data.groupby("algorithm", sort=True):
+        seed_curves: list[tuple[np.ndarray, np.ndarray]] = []
+        for _, seed_group in algo_group.groupby("_seed_unit", sort=True):
+            collapsed = seed_group.groupby("cumulative_steps", as_index=False, sort=True)[
+                value_col
+            ].mean()
+            xs = collapsed["cumulative_steps"].to_numpy(dtype=float)
+            ys = collapsed[value_col].to_numpy(dtype=float)
+            if len(xs) > 0:
+                seed_curves.append((xs, ys))
+        if not seed_curves:
+            continue
+
+        n_seeds = len(seed_curves)
+        unique_steps = np.unique(np.concatenate([xs for xs, _ in seed_curves]))
+        if len(unique_steps) <= max_points:
+            grid = unique_steps
+        else:
+            grid = np.linspace(float(unique_steps[0]), float(unique_steps[-1]), max_points)
+
+        sampled = np.vstack([np.interp(grid, xs, ys) for xs, ys in seed_curves])
+        for col_idx, step_val in enumerate(grid):
+            vals = pd.Series(sampled[:, col_idx], dtype=float)
+            rows.append(
+                {
+                    "algorithm": algorithm,
+                    "real_env_steps": float(step_val),
+                    "seeds": n_seeds,
+                    "mean": float(vals.mean()),
+                    "std": float(vals.std(ddof=1)) if n_seeds >= 2 else float("nan"),
+                    "min": float(vals.min()),
+                    "max": float(vals.max()),
+                    "ci95": _ci95_half_width(vals),
+                }
+            )
+    return pd.DataFrame(rows, columns=columns)
