@@ -76,10 +76,13 @@ for seed in 1000 2000 3000; do
 done
 ```
 
-Writing `--eval` outputs to a separate `<run>_eval` directory preserves the
-training `episodes.csv`, `summary.json`, and `run_metadata.json` alongside the
-held-out evaluation artifacts. Never mix training rows and `--eval` rows in the
-same summary table.
+Writing `--eval` outputs to a separate `<run>_eval` directory keeps the original
+training provenance (`episodes.csv`, `summary.json`, `run_metadata.json`, and
+`config.yaml`) intact inside `<run>` without overwriting it. `train.py --eval`
+writes held-out `episodes.csv`, `summary.json`, `run_metadata.json`, and
+`config.yaml` into `<run>_eval` alongside the copied `checkpoints/latest.pt`;
+keep and archive both directories together. Never mix training rows and
+`--eval` rows in the same summary table.
 
 ## 3. Sample accounting
 
@@ -169,9 +172,10 @@ To publish a `reportable` or `strong` result:
    sha256sum experiments/results/ppo_seed*/checkpoints/latest.pt
    ```
 
-2. Archive the full run directories (`config.yaml`, `run_metadata.json`,
+2. Archive both the training run directories (`<run>`) and held-out evaluation
+   directories (`<run>_eval`) — covering `config.yaml`, `run_metadata.json`,
    `summary.json`, `episodes.csv`, `comparison_summary.json`,
-   `comparison_summary.csv`, and checkpoints) in an immutable release asset or
+   `comparison_summary.csv`, and checkpoints — in an immutable release asset or
    external artifact store (do not commit raw `experiments/results/` directories to
    git).
 3. Record a complete entry in [`docs/results/index.yaml`](results/index.yaml)

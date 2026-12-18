@@ -560,6 +560,70 @@ def _has_prose_performance_claim(cleaned_text: str) -> bool:
     return False
 
 
+def _split_markdown_blocks(markdown_text: str) -> list[str]:
+    """Split markdown outside fenced code blocks into logical blocks."""
+    blocks: list[str] = []
+    current: list[str] = []
+    in_fence = False
+    fence_char = ""
+
+    def flush() -> None:
+        if current:
+            blocks.append("\n".join(current))
+            current.clear()
+
+    for line in markdown_text.splitlines():
+        stripped = line.lstrip()
+        if not in_fence:
+            if stripped.startswith(("```", "~~~")):
+                flush()
+                in_fence = True
+                fence_char = stripped[:3]
+                continue
+        else:
+            if stripped.startswith(fence_char):
+                in_fence = False
+                fence_char = ""
+            continue
+
+        if not line.strip():
+            flush()
+            continue
+        if re.match(r"^\s{0,3}#{1,6}\s", line):
+            flush()
+            blocks.append(line)
+            continue
+        current.append(line)
+
+    flush()
+    return blocks
+
+
+def _extract_result_images(block_text: str) -> list[tuple[str, str | None]]:
+    """Return ``(raw_src, normalized_src)`` pairs for benchmark/result images in a block."""
+    images: list[tuple[str, str | None]] = []
+    for match in IMAGE_REF_RE.finditer(block_text):
+        src = (match.group(1) or match.group(2) or "").strip()
+        if _is_url(src):
+            normalized_src: str | None = src
+            filename = _artifact_basename(src)
+        else:
+            normalized_src = _normalize_repo_relative_path(src)
+            filename = PurePosixPath(src.replace("\\", "/")).name
+        is_result_image = (
+            filename in BENCHMARK_PLOT_FILENAMES
+            or (
+                normalized_src is not None
+                and normalized_src.startswith(("docs/results/", "experiments/results/"))
+            )
+            or "docs/results/" in src
+            or "experiments/results/" in src
+        )
+        if is_result_image:
+            images.append((src, normalized_src))
+    return images
+
+
 def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list[str]:
     """Check that README performance claims and figures align with the results index."""
     errors: list[str] = []
@@ -589,8 +653,10 @@ def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list
             "readme_status is 'published_results_indexed' but no reportable or strong entry exists"
         )
 
+    entry_figures_by_id: dict[str, set[str]] = {}
     reportable_figures: set[str] = set()
     for entry_id in reportable_ids:
+        figs_for_entry: set[str] = set()
         for fig in entries_by_id[entry_id].get("figures", []):
             raw_fig: str | None = None
             if isinstance(fig, str):
@@ -601,14 +667,15 @@ def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list
                     raw_fig = candidate.strip()
             if raw_fig:
                 if _is_url(raw_fig):
-                    reportable_figures.add(raw_fig)
+                    figs_for_entry.add(raw_fig)
                 else:
                     norm_fig = _normalize_repo_relative_path(raw_fig)
                     if norm_fig is not None:
-                        reportable_figures.add(norm_fig)
+                        figs_for_entry.add(norm_fig)
+        entry_figures_by_id[entry_id] = figs_for_entry
+        reportable_figures.update(figs_for_entry)
 
     markers = RESULT_MARKER_RE.findall(readme_text)
-    valid_reportable_markers: list[str] = []
     for marker_id in markers:
         if marker_id not in entries_by_id:
             errors.append(f"README references unknown result id '{marker_id}'")
@@ -618,35 +685,53 @@ def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list
                 f"README references result '{marker_id}' with evidence_level='{level}'; "
                 "only reportable or strong entries may back README claims"
             )
-        else:
-            valid_reportable_markers.append(marker_id)
 
-    for match in IMAGE_REF_RE.finditer(readme_text):
-        src = (match.group(1) or match.group(2) or "").strip()
-        if _is_url(src):
-            normalized_src: str | None = src
-            filename = _artifact_basename(src)
-        else:
-            normalized_src = _normalize_repo_relative_path(src)
-            filename = PurePosixPath(src.replace("\\", "/")).name
-        is_result_image = (
-            filename in BENCHMARK_PLOT_FILENAMES
-            or (
-                normalized_src is not None
-                and normalized_src.startswith(("docs/results/", "experiments/results/"))
-            )
-            or "docs/results/" in src
-            or "experiments/results/" in src
+    blocks = _split_markdown_blocks(readme_text)
+    block_infos: list[dict[str, Any]] = []
+    any_table_claim = False
+    any_prose_claim = False
+    for block_text in blocks:
+        block_markers = [m for m in RESULT_MARKER_RE.findall(block_text) if m in reportable_ids]
+        non_marker_text = RESULT_MARKER_RE.sub("", block_text).strip()
+        is_standalone_marker = bool(RESULT_MARKER_RE.search(block_text)) and not non_marker_text
+        cleaned = _strip_non_prose_for_claims(block_text)
+        has_table = _has_table_performance_claim(cleaned)
+        has_prose = _has_prose_performance_claim(cleaned)
+        result_images = _extract_result_images(block_text)
+        any_table_claim = any_table_claim or has_table
+        any_prose_claim = any_prose_claim or has_prose
+        for src, normalized_src in result_images:
+            if normalized_src is None or normalized_src not in reportable_figures:
+                errors.append(
+                    f"README embeds result figure '{src}' not backed by a reportable/strong "
+                    "entry in docs/results/index.yaml"
+                )
+        block_infos.append(
+            {
+                "markers": list(block_markers),
+                "standalone_marker": is_standalone_marker,
+                "needs_marker": has_table or has_prose or bool(result_images),
+                "has_claim": has_table or has_prose,
+                "result_images": result_images,
+            }
         )
-        if is_result_image and (normalized_src is None or normalized_src not in reportable_figures):
-            errors.append(
-                f"README embeds result figure '{src}' not backed by a reportable/strong "
-                "entry in docs/results/index.yaml"
-            )
 
-    cleaned_for_claims = _strip_non_prose_for_claims(readme_text)
-    has_table_claim = _has_table_performance_claim(cleaned_for_claims)
-    has_prose_claim = _has_prose_performance_claim(cleaned_for_claims)
+    # Attach standalone marker blocks to one immediately adjacent claim/figure block.
+    for idx, info in enumerate(block_infos):
+        if not info["standalone_marker"] or not info["markers"]:
+            continue
+        if (
+            idx + 1 < len(block_infos)
+            and not block_infos[idx + 1]["standalone_marker"]
+            and block_infos[idx + 1]["needs_marker"]
+        ):
+            block_infos[idx + 1]["markers"].extend(info["markers"])
+        elif (
+            idx - 1 >= 0
+            and not block_infos[idx - 1]["standalone_marker"]
+            and block_infos[idx - 1]["needs_marker"]
+        ):
+            block_infos[idx - 1]["markers"].extend(info["markers"])
 
     if not reportable_ids or readme_status == "no_unity_results_claimed":
         lowered = readme_text.lower()
@@ -660,21 +745,40 @@ def validate_readme_claims(readme_text: str, index_data: dict[str, Any]) -> list
             )
         if markers:
             errors.append("README must not include result markers while no results are published")
-        if has_table_claim:
+        if any_table_claim:
             errors.append(
                 "README contains a numeric performance claim table while "
                 "docs/results/index.yaml has no reportable or strong entries"
             )
-        if has_prose_claim:
+        if any_prose_claim:
             errors.append(
                 "README contains a numeric performance claim in prose while "
                 "docs/results/index.yaml has no reportable or strong entries"
             )
-    elif (has_table_claim or has_prose_claim) and not valid_reportable_markers:
-        errors.append(
-            "README contains a performance claim without a '<!-- result: <id> -->' marker "
-            "referencing a reportable or strong entry"
-        )
+    else:
+        for info in block_infos:
+            if not info["needs_marker"]:
+                continue
+            supporting_markers = info["markers"]
+            if not supporting_markers:
+                errors.append(
+                    "README contains a performance claim or result figure without an adjacent "
+                    "'<!-- result: <id> -->' marker referencing a reportable or strong entry"
+                )
+                continue
+            for src, normalized_src in info["result_images"]:
+                if (
+                    normalized_src is not None
+                    and normalized_src in reportable_figures
+                    and not any(
+                        normalized_src in entry_figures_by_id.get(marker_id, set())
+                        for marker_id in supporting_markers
+                    )
+                ):
+                    errors.append(
+                        f"README result figure '{src}' is not listed under the adjacent "
+                        f"marker(s): {', '.join(supporting_markers)}"
+                    )
 
     return errors
 
@@ -1058,10 +1162,47 @@ def test_validate_readme_claims_rejects_unbacked_and_low_evidence_claims(tmp_pat
     alt_table_errors = validate_readme_claims(alt_table_readme, empty_index)
     assert any("numeric performance claim table" in err for err in alt_table_errors)
 
-    # Even when reportable entries exist, prose/table claims require a result marker.
+    # Even when reportable entries exist, prose/table claims require an adjacent result marker,
+    # and a marker in one block must not silently authorize unrelated claims elsewhere.
     unmarked_claim_readme = (
         "See [policy](docs/RESULTS.md) and [index](docs/results/index.yaml).\n"
         "PPO reaches 85% success on held-out Unity episodes.\n"
     )
     unmarked_errors = validate_readme_claims(unmarked_claim_readme, reportable_index)
-    assert any("without a '<!-- result: <id> -->' marker" in err for err in unmarked_errors)
+    assert any("without an adjacent '<!-- result: <id> -->' marker" in err for err in unmarked_errors)
+
+    mixed_blocks_readme = (
+        "[policy](docs/RESULTS.md) [index](docs/results/index.yaml)\n\n"
+        f"<!-- result: {reportable_entry['id']} -->\n\n"
+        "| Learner | Held-out catch rate |\n|---|---|\n| PPO | 85% |\n\n"
+        "Unmarked section: DQN reaches 92% success in Unity.\n"
+    )
+    mixed_errors = validate_readme_claims(mixed_blocks_readme, reportable_index)
+    assert any("without an adjacent '<!-- result: <id> -->' marker" in err for err in mixed_errors)
+
+    # A standalone marker right above a table supports that table cleanly.
+    marked_table_readme = (
+        "[policy](docs/RESULTS.md) [index](docs/results/index.yaml)\n\n"
+        f"<!-- result: {reportable_entry['id']} -->\n\n"
+        "| Learner | Held-out catch rate |\n|---|---|\n| PPO | 85% |\n"
+    )
+    assert validate_readme_claims(marked_table_readme, reportable_index) == []
+
+    # Result figure with an adjacent marker whose entry does not own that figure is rejected.
+    second_entry = _make_valid_entry(tmp_path, level="reportable")
+    second_entry["id"] = "unity-reportable-dqn"
+    second_entry["figures"] = []
+    two_entry_index = {
+        "schema_version": 1,
+        "policy": "docs/RESULTS.md",
+        "protocol": "docs/BENCHMARK_PROTOCOL.md",
+        "readme_status": "published_results_indexed",
+        "results": [reportable_entry, second_entry],
+    }
+    wrong_marker_fig_readme = (
+        "[policy](docs/RESULTS.md) [index](docs/results/index.yaml)\n\n"
+        f"<!-- result: {second_entry['id']} -->\n"
+        "![Reward](docs/results/reward_vs_steps.png)\n"
+    )
+    fig_errors = validate_readme_claims(wrong_marker_fig_readme, two_entry_index)
+    assert any("not listed under the adjacent marker(s)" in err for err in fig_errors)

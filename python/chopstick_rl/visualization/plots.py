@@ -43,14 +43,16 @@ def _plot_seeded_curve(
     for algorithm, group in curves.groupby("algorithm", sort=True):
         steps = group["real_env_steps"].to_numpy(dtype=float)
         mean = group["mean"].to_numpy(dtype=float)
-        n_seeds = int(group["seeds"].iloc[0])
-        if n_seeds >= 2:
-            label = f"{algorithm} ({_BAND_LABELS[band]}, n={n_seeds})"
+        seed_counts = group["seeds"].to_numpy(dtype=int)
+        max_seeds = int(seed_counts.max())
+        if max_seeds >= 2:
+            label = f"{algorithm} ({_BAND_LABELS[band]}, n={max_seeds})"
         else:
             label = f"{algorithm} (n=1)"
         (line,) = axis.plot(steps, mean, label=label, alpha=0.9)
 
-        if n_seeds >= 2:
+        has_band = seed_counts >= 2
+        if int(has_band.sum()) >= 2:
             if band == "minmax":
                 low = group["min"].to_numpy(dtype=float)
                 high = group["max"].to_numpy(dtype=float)
@@ -61,7 +63,15 @@ def _plot_seeded_curve(
             if clip_bounds is not None:
                 low = np.clip(low, clip_bounds[0], clip_bounds[1])
                 high = np.clip(high, clip_bounds[0], clip_bounds[1])
-            axis.fill_between(steps, low, high, color=line.get_color(), alpha=0.2)
+            axis.fill_between(
+                steps,
+                low,
+                high,
+                where=has_band,
+                interpolate=False,
+                color=line.get_color(),
+                alpha=0.2,
+            )
 
 
 def plot_reward_curves(

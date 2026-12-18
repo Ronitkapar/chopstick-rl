@@ -242,23 +242,32 @@ def learning_curve_stats(
         if not seed_curves:
             continue
 
-        n_seeds = len(seed_curves)
         unique_steps = np.unique(np.concatenate([xs for xs, _ in seed_curves]))
         if len(unique_steps) <= max_points:
             grid = unique_steps
         else:
-            grid = np.linspace(float(unique_steps[0]), float(unique_steps[-1]), max_points)
+            single_steps = [xs for xs, _ in seed_curves if len(xs) == 1]
+            grid_parts = [np.linspace(float(unique_steps[0]), float(unique_steps[-1]), max_points)]
+            if single_steps:
+                grid_parts.extend(single_steps)
+            grid = np.unique(np.concatenate(grid_parts))
 
-        sampled = np.vstack([np.interp(grid, xs, ys) for xs, ys in seed_curves])
+        # Do not extrapolate outside each seed's observed [min_step, max_step] range.
+        sampled = np.vstack(
+            [np.interp(grid, xs, ys, left=np.nan, right=np.nan) for xs, ys in seed_curves]
+        )
         for col_idx, step_val in enumerate(grid):
-            vals = pd.Series(sampled[:, col_idx], dtype=float)
+            vals = pd.Series(sampled[:, col_idx], dtype=float).dropna()
+            if vals.empty:
+                continue
+            active_seeds = len(vals)
             rows.append(
                 {
                     "algorithm": algorithm,
                     "real_env_steps": float(step_val),
-                    "seeds": n_seeds,
+                    "seeds": active_seeds,
                     "mean": float(vals.mean()),
-                    "std": float(vals.std(ddof=1)) if n_seeds >= 2 else float("nan"),
+                    "std": float(vals.std(ddof=1)) if active_seeds >= 2 else float("nan"),
                     "min": float(vals.min()),
                     "max": float(vals.max()),
                     "ci95": _ci95_half_width(vals),

@@ -402,3 +402,47 @@ def test_learning_curves_aggregate_across_seeds_with_shaded_bands(tmp_path: Path
     success_png = plot_success_rates(episodes, tmp_path, window=2)
     assert reward_png.is_file() and reward_png.stat().st_size > 1000
     assert success_png.is_file() and success_png.stat().st_size > 1000
+
+
+def test_learning_curves_do_not_extrapolate_shorter_or_later_seeds(tmp_path: Path) -> None:
+    """Seeds contribute to curve stats only within their observed step range."""
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import PolyCollection
+
+    rows = [
+        # Seed 1000 spans [10, 20]
+        {"algorithm": "ppo", "base_seed": 1000, "seed": 1000, "episode": 0, "episode_reward": 0.0, "catch_success": 0.0, "steps": 10},
+        {"algorithm": "ppo", "base_seed": 1000, "seed": 1001, "episode": 1, "episode_reward": 10.0, "catch_success": 1.0, "steps": 10},
+        # Seed 2000 starts at 20 and runs to 40 (nothing observed at step 10)
+        {"algorithm": "ppo", "base_seed": 2000, "seed": 2000, "episode": 0, "episode_reward": 30.0, "catch_success": 1.0, "steps": 20},
+        {"algorithm": "ppo", "base_seed": 2000, "seed": 2001, "episode": 1, "episode_reward": 50.0, "catch_success": 1.0, "steps": 20},
+    ]
+    curves = learning_curve_stats(pd.DataFrame(rows), value_col="episode_reward").set_index(
+        "real_env_steps"
+    )
+
+    assert curves.index.tolist() == [10.0, 20.0, 40.0]
+    # Step 10: only seed 1000 exists (no backward clamp from seed 2000).
+    assert curves.loc[10.0, "seeds"] == 1
+    assert curves.loc[10.0, "mean"] == pytest.approx(0.0)
+    assert pd.isna(curves.loc[10.0, "std"])
+    # Step 20: both seed 1000 (10.0) and seed 2000 (30.0) overlap.
+    assert curves.loc[20.0, "seeds"] == 2
+    assert curves.loc[20.0, "mean"] == pytest.approx(20.0)
+    # Step 40: only seed 2000 continues (no forward clamp from seed 1000's final 10.0).
+    assert curves.loc[40.0, "seeds"] == 1
+    assert curves.loc[40.0, "mean"] == pytest.approx(50.0)
+    assert pd.isna(curves.loc[40.0, "std"])
+
+    # Plot works cleanly even when only one interior step has >= 2 active seeds.
+    fig, axis = plt.subplots()
+    try:
+        _plot_seeded_curve(axis, curves.reset_index(), band="std")
+        labels = [line.get_label() for line in axis.get_lines()]
+        assert labels == ["ppo (mean ± 1 std, n=2)"]
+        assert [c for c in axis.collections if isinstance(c, PolyCollection)] == []
+    finally:
+        plt.close(fig)
+
+    reward_png = plot_reward_curves(pd.DataFrame(rows), tmp_path)
+    assert reward_png.is_file() and reward_png.stat().st_size > 1000
