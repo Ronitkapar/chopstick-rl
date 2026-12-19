@@ -5,7 +5,10 @@ resolved config and run metadata, checkpoints, episode CSVs, TensorBoard logs, a
 PID baseline, comparison summaries and four Matplotlib figures. The full path is
 exercised against the local mock in the test suite. **No real Unity results exist
 yet and none are claimed here.** Run multi-seed experiments against Unity before
-using these plots for comparisons.
+using these plots for comparisons; see the
+[results and claims policy](RESULTS.md),
+[benchmark protocol](BENCHMARK_PROTOCOL.md), and
+[results index](results/index.yaml).
 
 ## Common training interface
 
@@ -131,10 +134,13 @@ python -m chopstick_rl.evaluation.compare \
 The comparison directory contains:
 
 - `comparison_episodes.csv` — all loaded episode rows;
-- `comparison_summary.csv` and `comparison_summary.json` — per-algorithm means,
-  standard deviations, seed counts and step totals;
-- `reward_vs_steps.png` — episode reward against cumulative real steps;
-- `success_vs_steps.png` — rolling catch-success rate;
+- `comparison_summary.csv` and `comparison_summary.json` — seed/run-level
+  per-algorithm means, standard deviations, min–max ranges, 95% Student-t
+  confidence-interval half-widths, seed counts, and step totals;
+- `reward_vs_steps.png` — across-seed mean episode reward against real steps
+  (with shaded `± 1 std` band when `seeds >= 2`);
+- `success_vs_steps.png` — across-seed rolling catch-success rate against real
+  steps (with shaded `± 1 std` band when `seeds >= 2`);
 - `catch_accuracy.png` — position-error and relative-velocity distributions;
 - `algorithm_summary.png` — mean reward and success rate.
 
@@ -153,6 +159,10 @@ figure must include all available seeds and the baseline; no figure may show
 only the best run.
 
 ## Statistical protocol
+
+See [docs/BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md) for the full
+reproducible seed-block, held-out evaluation, PID baseline, and uncertainty
+protocol, and [docs/RESULTS.md](RESULTS.md) for publication evidence levels.
 
 - At least 3 seeds per algorithm for comparisons; 5 preferred for final results.
 - Report mean ± standard deviation (or min/max bands) across seeds.

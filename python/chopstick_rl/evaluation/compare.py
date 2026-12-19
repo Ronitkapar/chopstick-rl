@@ -57,6 +57,7 @@ def compare_runs(
     *,
     pid_rows: list[dict[str, Any]] | None = None,
     window: int = 10,
+    curve_band: str = "std",
 ) -> dict[str, Any]:
     """Load runs, aggregate statistics and write every comparison artifact."""
     runs = [Path(path).resolve() for path in run_paths]
@@ -65,7 +66,10 @@ def compare_runs(
 
     episodes = load_episodes(runs)
     if pid_rows:
-        episodes = pd.concat([episodes, pd.DataFrame(pid_rows)], ignore_index=True)
+        pid_frame = pd.DataFrame(pid_rows)
+        if "run_id" not in pid_frame.columns:
+            pid_frame["run_id"] = "pid"
+        episodes = pd.concat([episodes, pid_frame], ignore_index=True)
     if episodes.empty:
         raise ValueError("comparison has no episodes")
 
@@ -76,18 +80,25 @@ def compare_runs(
     summary.to_csv(summary_path, index=False)
 
     plot_paths = {
-        "reward": plot_reward_curves(episodes, output),
-        "success": plot_success_rates(episodes, output, window=window),
+        "reward": plot_reward_curves(episodes, output, band=curve_band),
+        "success": plot_success_rates(episodes, output, window=window, band=curve_band),
         "catch_accuracy": plot_catch_accuracy(episodes, output),
         "summary": plot_summary(summary, output),
     }
+    summary_records = [
+        {key: (None if pd.isna(value) else value) for key, value in record.items()}
+        for record in summary.to_dict(orient="records")
+    ]
     report = {
         "runs": [str(path) for path in runs],
         "total_episodes": len(episodes),
         "algorithms": sorted(str(value) for value in episodes["algorithm"].unique()),
         "include_pid": bool(pid_rows),
         "window": int(window),
-        "summary": summary.to_dict(orient="records"),
+        "aggregation": "seed_level",
+        "ci_method": "student_t_95",
+        "curve_band": curve_band,
+        "summary": summary_records,
         "plots": {name: str(path) for name, path in plot_paths.items()},
     }
     report_path = output / "comparison_summary.json"
@@ -114,6 +125,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--output-dir", default="experiments/results/comparison"
     )
     parser.add_argument("--window", type=int, default=10)
+    parser.add_argument(
+        "--curve-band",
+        choices=("std", "ci95", "minmax"),
+        default="std",
+        help="uncertainty band rendered on across-seed learning curves",
+    )
     parser.add_argument(
         "--include-pid",
         action="store_true",
@@ -150,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         args.output_dir,
         pid_rows=pid_rows,
         window=args.window,
+        curve_band=args.curve_band,
     )
     print(result["data"].to_string(index=False))
     print(f"\nWrote comparison to {Path(args.output_dir).resolve()}")
