@@ -119,6 +119,6 @@ Thanks to everyone who has contributed.
 
 <!-- contributors:start -->
 <p>
-  <a href="https://github.com/darshi1337"><img src="https://github.com/darshi1337.png?size=100" width="50" alt="darshi1337" /></a>
+  <a href="https://github.com/darshi1337"><img src="https://github.com/darshi1337.png?size=100" width="50" alt="darshi1337" /></a> <a href="https://github.com/Ronitkapar"><img src="https://github.com/Ronitkapar.png?size=100" width="50" alt="Ronitkapar" /></a>
 </p>
 <!-- contributors:end -->
