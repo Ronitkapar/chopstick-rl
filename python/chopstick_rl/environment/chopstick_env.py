@@ -40,7 +40,8 @@ class ChopstickEnv(gym.Env):
     application window, not a Python framebuffer.
     """
 
-    metadata: ClassVar[dict[str, Any]] = {
+    # gym.Env types metadata as an instance var; ClassVar satisfies RUF012.
+    metadata: ClassVar[dict[str, Any]] = {  # type: ignore[misc]
         "render_modes": ["human"],
         "render_fps": 100,
     }

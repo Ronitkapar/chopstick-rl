@@ -300,7 +300,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     writer: SummaryWriter | None = None
     try:
         env = make_env(config, args.use_mock, max_steps=max_steps)
-        observation_dim = int(np.prod(env.observation_space.shape))
+        obs_shape = env.observation_space.shape
+        if obs_shape is None:
+            raise ValueError("observation space must define a fixed shape")
+        observation_dim = int(np.prod(obs_shape))
         agent = make_agent(args.algorithm, observation_dim, config, args.device)
         validate_agent_environment(args.algorithm, agent, env)
 

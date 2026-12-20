@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -103,7 +104,7 @@ def _seed_group_key(episodes: pd.DataFrame) -> pd.Series:
     return pd.Series(keys, index=episodes.index, dtype="object")
 
 
-def load_episodes(paths: list[str | Path]) -> pd.DataFrame:
+def load_episodes(paths: Sequence[str | Path]) -> pd.DataFrame:
     """Concatenate episode CSVs from run directories or CSV files."""
     frames: list[pd.DataFrame] = []
     for path in paths:
