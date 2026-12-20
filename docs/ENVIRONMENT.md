@@ -69,6 +69,34 @@ Any change to this ordering is a breaking change and requires a version bump in
 `info["observation_version"]`. Current version: **2** (36 floats; version 1 was
 the original 33-float vector without grid-fin state).
 
+### Response validation and sanity bounds
+
+`ChopstickEnv.observation_space` is `Box(low=-100.0, high=100.0, shape=(36,), dtype=float32)`.
+Nominal trajectories stay near $[-1, 5]$, while legitimate exploratory maneuvers
+(such as sustained full-throttle climbs or high-speed horizontal flight) can
+exceed $10.0$ in normalized position or dynamic pressure. The $[-100.0, 100.0]$
+sanity range accommodates those physical trajectories while still catching
+unnormalized units (e.g. raw metres, fuel mass, or unscaled dynamic pressure)
+and numerical blowups.
+
+**Reject rather than clip.** `ChopstickEnv` validates every bridge response on
+both `reset()` and `step()` and raises `EnvironmentProtocolError` (carrying
+`.field`, `.expected`, and `.value`) on any contract violation rather than
+silently clipping out-of-range observations. Silent clipping would hide broken
+normalization scales, diverging physics, or corrupted packets and quietly poison
+learner updates. Specifically:
+
+- `observation` must be a 1-D numeric (non-boolean) sequence or `ndarray` of
+  shape `(36,)`, all values finite and within `[-100.0, 100.0]`.
+- On `step()`, `reward` must be a finite real number (not `bool`), and
+  `terminated` and `truncated` must be strict booleans.
+- On both `reset()` and `step()`, `info` must be a mapping containing all 16
+  documented keys (`observation_version == 2`, boolean `catch_success`, string
+  `termination_reason`, and finite real values for `position_error`,
+  `relative_velocity`, `orientation_error`, `fuel_used`, the eight reward
+  components, and `episode_reward`). Extra keys are preserved.
+- Failed validation never overwrites `get_observation()`.
+
 ## Action space
 
 Continuous (`spaces.Box`, shape `(8,)`):

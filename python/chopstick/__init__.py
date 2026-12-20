@@ -20,7 +20,7 @@ Importing this package registers ``SuperHeavyCatch-v0`` with Gymnasium, so
 from __future__ import annotations
 
 from chopstick_rl import __version__
-from chopstick_rl.environment import ChopstickEnv
+from chopstick_rl.environment import ChopstickEnv, EnvironmentProtocolError
 from chopstick_rl.environment.registration import ENV_ID, register_environments
 
 from chopstick.make import make
@@ -30,6 +30,7 @@ register_environments()
 __all__ = [
     "ENV_ID",
     "ChopstickEnv",
+    "EnvironmentProtocolError",
     "__version__",
     "make",
     "register_environments",

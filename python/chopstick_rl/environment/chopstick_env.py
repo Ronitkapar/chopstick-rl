@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 import gymnasium as gym
@@ -16,6 +18,73 @@ from chopstick_rl.environment.unity_bridge import (
 )
 
 DISCRETE_ACTIONS = 3**ACTION_SIZE
+OBSERVATION_SANITY_LOW = -100.0
+OBSERVATION_SANITY_HIGH = 100.0
+EXPECTED_OBSERVATION_VERSION = 2
+REQUIRED_INFO_NUMERIC_KEYS: tuple[str, ...] = (
+    "position_error",
+    "relative_velocity",
+    "orientation_error",
+    "fuel_used",
+    "reward_progress",
+    "reward_alignment",
+    "reward_orientation",
+    "reward_velocity",
+    "reward_angular",
+    "reward_fuel",
+    "reward_time",
+    "reward_terminal",
+    "episode_reward",
+)
+REQUIRED_INFO_KEYS: tuple[str, ...] = (
+    "observation_version",
+    "catch_success",
+    "termination_reason",
+    *REQUIRED_INFO_NUMERIC_KEYS,
+)
+
+
+class EnvironmentProtocolError(RuntimeError):
+    """Raised when a bridge returns a malformed environment response."""
+
+    def __init__(self, field: str, expected: str, value: Any = None) -> None:
+        self.field = field
+        self.expected = expected
+        self.value = value
+        super().__init__(
+            f"invalid response field {field!r}: expected {expected}, "
+            f"got {value!r} ({type(value).__name__})"
+        )
+
+
+def _is_bool(value: Any) -> bool:
+    return isinstance(value, (bool, np.bool_))
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, (int, np.integer)) and not _is_bool(value)
+
+
+def _is_real_number(value: Any) -> bool:
+    return isinstance(value, (int, float, np.integer, np.floating)) and not _is_bool(value)
+
+
+def _validate_bool(field: str, value: Any) -> bool:
+    if not _is_bool(value):
+        raise EnvironmentProtocolError(field, "bool", value)
+    return bool(value)
+
+
+def _validate_finite_real(field: str, value: Any) -> float:
+    if not _is_real_number(value):
+        raise EnvironmentProtocolError(field, "finite real number", value)
+    try:
+        numeric = float(value)
+    except OverflowError as exc:
+        raise EnvironmentProtocolError(field, "finite real number", value) from exc
+    if not math.isfinite(numeric):
+        raise EnvironmentProtocolError(field, "finite real number", value)
+    return numeric
 
 
 def decode_discrete_action(index: int) -> np.ndarray:
@@ -73,7 +142,10 @@ class ChopstickEnv(gym.Env):
         self._last_observation: np.ndarray | None = None
 
         self.observation_space = gym.spaces.Box(
-            low=-10.0, high=10.0, shape=(OBSERVATION_SIZE,), dtype=np.float32
+            low=OBSERVATION_SANITY_LOW,
+            high=OBSERVATION_SANITY_HIGH,
+            shape=(OBSERVATION_SIZE,),
+            dtype=np.float32,
         )
         if self.control_mode == "discrete":
             self.action_space = gym.spaces.Discrete(DISCRETE_ACTIONS)
@@ -119,10 +191,9 @@ class ChopstickEnv(gym.Env):
         super().reset(seed=seed)
         chosen_seed = seed if seed is not None else int(self.np_random.integers(0, 2**31 - 1))
         response = self.bridge.reset(chosen_seed)
-        self._validate(response)
-        observation = self._observation(response)
+        observation, _, _, _, info = self._validate(response, require_step_fields=False)
         self._last_observation = observation.copy()
-        return observation, dict(response["info"])
+        return observation, info
 
     def step(
         self, action: np.ndarray | list[float] | int
@@ -144,16 +215,12 @@ class ChopstickEnv(gym.Env):
                     "throttle must be in [0, 1] and the other channels in [-1, 1]"
                 )
         response = self.bridge.step([float(value) for value in physical])
-        self._validate(response)
-        observation = self._observation(response)
-        self._last_observation = observation.copy()
-        return (
-            observation,
-            float(response["reward"]),
-            bool(response["terminated"]),
-            bool(response["truncated"]),
-            dict(response["info"]),
+        observation, reward, terminated, truncated, info = self._validate(
+            response, require_step_fields=True
         )
+        assert reward is not None and terminated is not None and truncated is not None
+        self._last_observation = observation.copy()
+        return observation, reward, terminated, truncated, info
 
     def get_observation(self) -> np.ndarray:
         """Return a copy of the most recent observation without stepping."""
@@ -180,10 +247,149 @@ class ChopstickEnv(gym.Env):
             self.bridge.close()
 
     @staticmethod
-    def _observation(response: dict[str, Any]) -> np.ndarray:
-        return np.asarray(response["observation"], dtype=np.float32)
+    def _validate_observation(raw: Any) -> np.ndarray:
+        if isinstance(raw, np.ndarray):
+            if raw.ndim != 1 or raw.shape != (OBSERVATION_SIZE,):
+                raise EnvironmentProtocolError(
+                    "observation",
+                    f"1-D ndarray with shape ({OBSERVATION_SIZE},)",
+                    raw,
+                )
+            if raw.dtype.kind not in ("i", "u", "f"):
+                raise EnvironmentProtocolError(
+                    "observation",
+                    f"numeric (int/uint/float) ndarray dtype (got {raw.dtype})",
+                    raw,
+                )
+            values = raw.astype(np.float64, copy=False)
+        elif isinstance(raw, Sequence) and not isinstance(raw, (str, bytes, bytearray)):
+            if len(raw) != OBSERVATION_SIZE:
+                raise EnvironmentProtocolError(
+                    "observation",
+                    f"1-D sequence of length {OBSERVATION_SIZE}",
+                    raw,
+                )
+            floats: list[float] = []
+            for index, item in enumerate(raw):
+                if not _is_real_number(item):
+                    raise EnvironmentProtocolError(
+                        "observation",
+                        f"real numeric elements (invalid element at index {index})",
+                        item,
+                    )
+                try:
+                    floats.append(float(item))
+                except OverflowError as exc:
+                    raise EnvironmentProtocolError(
+                        "observation",
+                        f"finite values within [{OBSERVATION_SANITY_LOW}, "
+                        f"{OBSERVATION_SANITY_HIGH}] (overflow at index {index})",
+                        item,
+                    ) from exc
+            values = np.asarray(floats, dtype=np.float64)
+        else:
+            raise EnvironmentProtocolError(
+                "observation",
+                f"1-D numeric sequence or ndarray of length {OBSERVATION_SIZE}",
+                raw,
+            )
+
+        non_finite = np.flatnonzero(~np.isfinite(values))
+        if non_finite.size > 0:
+            index = int(non_finite[0])
+            raise EnvironmentProtocolError(
+                "observation",
+                f"all finite numeric values (non-finite value at index {index})",
+                float(values[index]),
+            )
+
+        out_of_range = np.flatnonzero(
+            (values < OBSERVATION_SANITY_LOW) | (values > OBSERVATION_SANITY_HIGH)
+        )
+        if out_of_range.size > 0:
+            index = int(out_of_range[0])
+            raise EnvironmentProtocolError(
+                "observation",
+                f"values within [{OBSERVATION_SANITY_LOW}, {OBSERVATION_SANITY_HIGH}] "
+                f"(out of range at index {index})",
+                float(values[index]),
+            )
+
+        observation = values.astype(np.float32, copy=True)
+        non_finite32 = np.flatnonzero(~np.isfinite(observation))
+        if non_finite32.size > 0:
+            index = int(non_finite32[0])
+            raise EnvironmentProtocolError(
+                "observation",
+                f"all finite float32 values (overflow at index {index})",
+                float(values[index]),
+            )
+
+        out_of_range32 = np.flatnonzero(
+            (observation < OBSERVATION_SANITY_LOW) | (observation > OBSERVATION_SANITY_HIGH)
+        )
+        if out_of_range32.size > 0:
+            index = int(out_of_range32[0])
+            raise EnvironmentProtocolError(
+                "observation",
+                f"float32 values within [{OBSERVATION_SANITY_LOW}, {OBSERVATION_SANITY_HIGH}] "
+                f"(out of range at index {index})",
+                float(observation[index]),
+            )
+        return observation
 
     @staticmethod
-    def _validate(response: dict[str, Any]) -> None:
-        if "observation" not in response or len(response["observation"]) != OBSERVATION_SIZE:
-            raise RuntimeError("bridge returned an invalid observation")
+    def _validate_info(raw: Any) -> dict[str, Any]:
+        if not isinstance(raw, Mapping):
+            raise EnvironmentProtocolError("info", "mapping with required diagnostic keys", raw)
+        for key in REQUIRED_INFO_KEYS:
+            if key not in raw:
+                raise EnvironmentProtocolError(f"info.{key}", "required key to be present", None)
+
+        version = raw["observation_version"]
+        if not _is_int(version) or int(version) != EXPECTED_OBSERVATION_VERSION:
+            raise EnvironmentProtocolError(
+                "info.observation_version",
+                f"integer equal to {EXPECTED_OBSERVATION_VERSION}",
+                version,
+            )
+
+        _validate_bool("info.catch_success", raw["catch_success"])
+
+        reason = raw["termination_reason"]
+        if not isinstance(reason, str):
+            raise EnvironmentProtocolError("info.termination_reason", "str", reason)
+
+        for key in REQUIRED_INFO_NUMERIC_KEYS:
+            _validate_finite_real(f"info.{key}", raw[key])
+
+        return dict(raw)
+
+    @classmethod
+    def _validate(
+        cls, response: Any, *, require_step_fields: bool = False
+    ) -> tuple[np.ndarray, float | None, bool | None, bool | None, dict[str, Any]]:
+        if not isinstance(response, Mapping):
+            raise EnvironmentProtocolError("response", "mapping", response)
+        if "observation" not in response:
+            raise EnvironmentProtocolError("observation", "required key to be present", None)
+        observation = cls._validate_observation(response["observation"])
+
+        reward: float | None = None
+        terminated: bool | None = None
+        truncated: bool | None = None
+        if require_step_fields:
+            if "reward" not in response:
+                raise EnvironmentProtocolError("reward", "required key to be present", None)
+            reward = _validate_finite_real("reward", response["reward"])
+            if "terminated" not in response:
+                raise EnvironmentProtocolError("terminated", "required key to be present", None)
+            terminated = _validate_bool("terminated", response["terminated"])
+            if "truncated" not in response:
+                raise EnvironmentProtocolError("truncated", "required key to be present", None)
+            truncated = _validate_bool("truncated", response["truncated"])
+
+        if "info" not in response:
+            raise EnvironmentProtocolError("info", "required key to be present", None)
+        info = cls._validate_info(response["info"])
+        return observation, reward, terminated, truncated, info

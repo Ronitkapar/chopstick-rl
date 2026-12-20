@@ -125,6 +125,22 @@ observation, reward, terminated, truncated, info
 - `info` contains the reward breakdown, catch diagnostics and
   `observation_version`.
 
+### Response validation
+
+`ChopstickEnv` validates every bridge response before returning it or updating
+`get_observation()`, raising `chopstick.EnvironmentProtocolError` (also exported
+from `chopstick_rl.environment`, subclass of `RuntimeError` with `.field`,
+`.expected`, and `.value` attributes) on malformed responses:
+
+- `reset()` validates that the response is a mapping, `observation` is a 1-D
+  numeric (non-boolean) vector of shape `(36,)` with all finite values inside
+  `[-100.0, 100.0]`, and `info` is a mapping containing all 16 required keys
+  with valid types and finite numeric values.
+- `step()` enforces all `reset()` checks plus finite real `reward` (not `bool`)
+  and strict boolean `terminated` and `truncated`.
+- Out-of-range observations are **rejected**, never silently clipped, so scale
+  mismatches or numerical blowups fail loudly instead of corrupting training.
+
 ### `get_observation()`
 
 Returns a copy of the most recent observation without stepping or sending a
@@ -140,11 +156,13 @@ Closes the UDP socket when the environment owns one. It is safe to call from a
 
 ### Observation
 
-The current observation is a `Box(36,)` `float32` vector. It is numerical, not
+The current observation is a `Box(low=-100.0, high=100.0, shape=(36,), dtype=float32)`
+vector. It is numerical, not
 pixel-based: position, velocity, orientation, angular velocity, fuel, target,
 relative state, arm state, wind, grid-fin state and dynamic pressure. See
-[ENVIRONMENT.md](ENVIRONMENT.md#observation-space) for the exact order and
-normalisation.
+[ENVIRONMENT.md](ENVIRONMENT.md#observation-space) for the exact order,
+normalisation and sanity-range rationale. Out-of-range or non-finite values
+raise `EnvironmentProtocolError` rather than being clipped.
 
 The observation builder is fixed for API version 2. A future phase will add
 configurable observation functions and camera observations; this document will
